@@ -22,20 +22,6 @@ use strum::Display;
 /// The third coordinate is the generation of the cell.
 pub type Coord = (i32, i32, i32);
 
-/// A stored nogood and how often it has been used, for diagnostics.
-///
-/// See [`World::nogood_top`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NogoodTop {
-    /// The number of times the entry fired during propagation or blocked a
-    /// guess or a chronological flip since it was learned.
-    pub uses: u32,
-
-    /// The literals of the nogood: the coordinates of the cells and the state
-    /// that each cell must take for the nogood to be violated.
-    pub literals: Vec<(Coord, CellState)>,
-}
-
 /// The number of unknown cells after the search-order cursor that
 /// activity-based branching may choose from.
 ///
@@ -154,112 +140,38 @@ pub enum Confl {
     Global,
 }
 
-/// Work counters of the search, for cost profiling and diagnostics.
+/// Search counters used by the public interface and experimental controls.
 ///
-/// The counters are diagnostic: they never affect the search, and they are
-/// accumulated across calls to [`search`](World::search). They are not
-/// serialized, like the other heuristic state.
-///
-/// The counters are coarse operation counts rather than times. They exist so
-/// that the relative cost of the experimental machinery (conflict analysis,
-/// nogood maintenance) and the baseline propagation can be compared on a
-/// workload, and so that a cost guard can bound the machinery from inside the
-/// search.
+/// The counters accumulate across calls to [`search`](World::search) and are
+/// not serialized. `conflicts` drives restarts; `queued_cells` and
+/// `analysis_scanned` are work inputs of the cost guard. The remaining fields
+/// are lightweight diagnostics. Detailed profiling counters are deliberately
+/// kept out of the propagation hot path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SearchStats {
-    /// The number of internal search steps.
-    ///
-    /// One step is one call to the internal `step`: a propagation round
-    /// followed by either a guess, a conflict, or a backtrack. This is the
-    /// same counter as [`World::search_steps`], and it is a finer-grained
-    /// work measure than [`cells_checked`](World::cells_checked), which is
-    /// only the current stack depth.
+    /// The number of internal search steps across all search calls.
     pub steps: u64,
 
-    /// The number of cells assigned by a guess, excluding lookahead probes.
-    pub guesses: u64,
-
-    /// The number of cells assigned, including known cells and probes.
-    pub cell_sets: u64,
-
-    /// The number of cells unset.
-    pub cell_unsets: u64,
-
-    /// The number of cells processed by `check_affected`, the per-cell step
-    /// of a propagation round.
-    ///
-    /// A cell is processed once per propagation round that covers its stack
-    /// position, so this counts the work of the propagation queue, including
-    /// the cells that are re-checked after a backjump.
-    pub check_affected_calls: u64,
-
-    /// The number of neighborhood descriptors checked.
-    ///
-    /// Each processed cell checks the descriptors of itself, its predecessor,
-    /// and its neighbors, so this is the dominant baseline propagation work.
-    pub descriptor_checks: u64,
-
-    /// The number of descriptor pairs passed to the bounded consistency check.
-    ///
-    /// A pair may still be skipped because it shares too few unknown cells or
-    /// has too many unknowns to enumerate; see
-    /// [`pair_consistency_skips`](SearchStats::pair_consistency_skips).
-    pub pair_consistency_checks: u64,
-
-    /// The number of complete local assignments enumerated by pair checks.
-    ///
-    /// This is the dominant work measure of the mechanism. It is zero when
-    /// [`pair_consistency`](Config::pair_consistency) is disabled.
-    pub pair_consistency_assignments: u64,
-
-    /// The number of cells forced by a bounded pair check.
-    pub pair_consistency_deductions: u64,
-
-    /// The number of pair checks that found no joint solution.
-    pub pair_consistency_conflicts: u64,
-
-    /// The number of pairs skipped without a conclusion.
-    ///
-    /// Skipping only loses pruning and never changes the solution set.
-    pub pair_consistency_skips: u64,
-
-    /// The number of chronological backtracks.
-    pub backtracks: u64,
-
-    /// The number of conflicts that entered the conflict analysis.
-    pub analyses: u64,
-
-    /// The number of conflicts detected by the search.
-    ///
-    /// This counts failed propagation checks, failed lookahead probes, and
-    /// failed complete-assignment period checks, whether or not the conflict
-    /// analysis is enabled. It drives the restart schedule.
+    /// The number of propagation, lookahead, and period-check conflicts.
     pub conflicts: u64,
 
     /// The number of restarts performed by the search.
     pub restarts: u64,
 
-    /// The number of literals resolved during conflict analysis.
-    pub analysis_resolutions: u64,
+    /// The number of queued cells at the start of guarded propagation rounds.
+    pub queued_cells: u64,
 
-    /// The number of antecedent literals recovered during conflict analysis.
-    pub analysis_literals: u64,
-
-    /// The number of neighborhood cells scanned to recover those literals.
-    ///
-    /// A descriptor antecedent scans the whole neighborhood of its source
-    /// cell, so this is the work measure of the conflict analysis itself,
-    /// independent of how many literals it finds.
+    /// The number of descriptor cells scanned by conflict analysis.
     pub analysis_scanned: u64,
 
-    /// The number of queued cells at the start of each propagation round,
-    /// summed over the rounds.
-    ///
-    /// This is the size of the suffix of the stack that a propagation round
-    /// processes. A backjump can leave the queue position far below the top
-    /// of the stack, which makes this the work measure that catches the
-    /// expensive re-checks after a deep backjump.
-    pub queued_cells: u64,
+    /// The number of descriptor pairs passed to the bounded consistency check.
+    pub pair_consistency_checks: u64,
+
+    /// The number of cells forced by bounded pair checks.
+    pub pair_consistency_deductions: u64,
+
+    /// The number of pair checks that found no joint solution.
+    pub pair_consistency_conflicts: u64,
 
     /// The number of times the cost guard suspended the machinery.
     pub guard_suspensions: u64,
@@ -283,14 +195,9 @@ const GUARD_SUSPENSION: u64 = 1 << 18;
 
 /// The machinery work budget per search step.
 ///
-/// The machinery work counts the propagation re-checks after a backjump
-/// ([`SearchStats::queued_cells`]), the descriptor cells scanned by conflict
-/// analysis ([`SearchStats::analysis_scanned`]), and the index bucket updates
-/// of the nogood database (`NogoodStats::bucket_updates`). The plain search
-/// does about one queued cell per step, so a budget of a few hundred
-/// operations per step is well above the baseline but far below the
-/// pathological regimes: about 1,100 on the deep Life benchmark and 34,000 on
-/// the factorio rule.
+/// Work is the sum of [`SearchStats::queued_cells`],
+/// [`SearchStats::analysis_scanned`], and `NogoodStats::bucket_updates`.
+/// The budget is deliberately far above ordinary propagation work.
 const GUARD_BUDGET: u64 = 512;
 
 /// The maximal backoff exponent of the cost guard.
@@ -602,12 +509,6 @@ pub struct World {
     /// [`set_cell`](World::set_cell).
     pub(crate) nogood_scratch: Vec<u32>,
 
-    /// A scratch buffer for computing the LBD of a learned clause: the
-    /// distinct decision levels of its literals.
-    ///
-    /// It is always empty between calls to `learn_analysis_nogood`.
-    pub(crate) lbd_scratch: Vec<u32>,
-
     /// The literals of the [`Antecedent::Clause`] reasons of the trail.
     ///
     /// A learned-clause reason is a list of `(cell, stack position)` pairs.
@@ -674,10 +575,10 @@ pub struct World {
     /// The search status.
     pub(crate) status: Status,
 
-    /// The work counters of the search; see [`SearchStats`].
+    /// The counters of the search; see [`SearchStats`].
     ///
-    /// The counters accumulate across calls to [`search`](World::search) and
-    /// are diagnostic: they never affect the search and are not serialized.
+    /// They accumulate across calls to [`search`](World::search) and are not
+    /// serialized. Some counters also drive restarts or the cost guard.
     pub(crate) search_stats: SearchStats,
 
     /// The cost guard of the experimental machinery; see [`Guard`].
@@ -787,7 +688,6 @@ impl World {
                 NogoodDb::new(0)
             },
             nogood_scratch: Vec::new(),
-            lbd_scratch: Vec::new(),
             reason_arena: Vec::new(),
             reason_arena_live: 0,
             clause_scratch: Vec::new(),
@@ -1374,7 +1274,7 @@ impl World {
         match cell.state() {
             None => {
                 unsafe {
-                    self.set_cell(cell, state, Reason::Known, None, false);
+                    self.set_cell::<false>(cell, state, Reason::Known, None, false);
                 }
                 Ok(())
             }
@@ -1383,28 +1283,19 @@ impl World {
         }
     }
 
-    /// Set the state of a cell. The cell should be unknown.
+    /// Set the state of an unknown cell and update its descriptors and counters.
     ///
-    /// The `antecedent` argument records the cells that caused the set: the
-    /// source cell of a rule-based deduction or the source cell of a symmetry
-    /// deduction, or none for a guess or a known cell. It is only used when
-    /// the conflict analysis machinery is enabled
-    /// ([`Config::backjump`](crate::Config::backjump) or
-    /// [`Config::nogood`](crate::Config::nogood)), in which case it is stored
-    /// on the stack for the conflict analysis.
-    ///
-    /// The `decision` argument is whether the set starts a new decision level
-    /// (in the sense of the conflict analysis): this is `true` for a guessed
-    /// cell and for the re-tried value of a guessed cell in
-    /// [`backtrack`](World::backtrack), which is the same decision with the
-    /// opposite state. It is only used when the conflict analysis machinery is
-    /// enabled.
+    /// `antecedent` records a rule or symmetry source for conflict analysis;
+    /// `decision` marks a guess or chronological flip. They are ignored when
+    /// analysis is disabled. `PLAIN` must be true only when every experimental
+    /// option is off, and removes all heuristic bookkeeping at compile time.
     ///
     /// # Safety
     ///
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
-    pub(crate) unsafe fn set_cell(
+    #[inline]
+    pub(crate) unsafe fn set_cell<const PLAIN: bool>(
         &mut self,
         cell: &LifeCell,
         state: CellState,
@@ -1413,7 +1304,6 @@ impl World {
         decision: bool,
     ) {
         debug_assert!(cell.state().is_none());
-        self.search_stats.cell_sets += 1;
         cell.state.set(Some(state));
 
         // Update the neighborhood descriptor of the cell, its neighbors and predecessor.
@@ -1432,15 +1322,7 @@ impl World {
         }
 
         // If the cell is part of the pattern, update the population.
-        //
-        // For a B0S8 rule, the background is alive, so the pattern consists of
-        // the dead cells. For other rules, it consists of the alive cells.
-        let pattern_state = if self.rule.has_b0() && self.rule.has_s_max() {
-            CellState::Dead
-        } else {
-            CellState::Alive
-        };
-        if state == pattern_state {
+        if state == self.rule.pattern_state {
             let t = cell.generation as usize;
             self.population[t] += 1;
             // If the population of this generation just exceeded the maximum,
@@ -1460,7 +1342,7 @@ impl World {
         // The remembered state is not cleared when the cell is unset.
         // The assignments of a lookahead probe are not real, so they do not
         // update the phase.
-        if self.config.phase_saving && !self.in_probe {
+        if !PLAIN && self.config.phase_saving && !self.in_probe {
             cell.phase.set(Some(state));
         }
 
@@ -1472,7 +1354,7 @@ impl World {
         // A decision carrier (a guess or the re-tried value of a guess)
         // starts a new decision level; a deduced cell inherits the current
         // one.
-        if self.config.analysis_enabled() {
+        if !PLAIN && self.config.analysis_enabled() {
             // A chronological flip (`backtrack` retrying the other state of a
             // guess) is a decision carrier whose first branch is exhausted;
             // its level must never be popped by the conflict analysis.
@@ -1503,7 +1385,7 @@ impl World {
         // The assignments of a lookahead probe are temporary, so the probes
         // do not touch the counters; this keeps them in sync with the real
         // trail.
-        if self.config.nogood && !self.in_probe && self.guard.active {
+        if !PLAIN && self.config.nogood && !self.in_probe && self.guard.active {
             let index = unsafe { self.cell_index(cell) } as u32;
             unsafe { self.nogood_after_set(index, state) };
         }
@@ -1629,15 +1511,17 @@ impl World {
         }
     }
 
-    /// Unset the state of a cell. The cell should be known.
+    /// Unset a known cell, reversing the updates made by [`set_cell`](Self::set_cell).
+    ///
+    /// `PLAIN` has the same meaning and requirement as in `set_cell`.
     ///
     /// # Safety
     ///
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
-    pub(crate) unsafe fn unset_cell(&mut self, cell: &LifeCell) {
+    #[inline]
+    pub(crate) unsafe fn unset_cell<const PLAIN: bool>(&mut self, cell: &LifeCell) {
         debug_assert!(cell.state().is_some());
-        self.search_stats.cell_unsets += 1;
         let state = cell.state().unwrap();
         cell.state.set(None);
 
@@ -1657,15 +1541,7 @@ impl World {
         }
 
         // If the cell is part of the pattern, update the population.
-        //
-        // For a B0S8 rule, the background is alive, so the pattern consists of
-        // the dead cells. For other rules, it consists of the alive cells.
-        let pattern_state = if self.rule.has_b0() && self.rule.has_s_max() {
-            CellState::Dead
-        } else {
-            CellState::Alive
-        };
-        if state == pattern_state {
+        if state == self.rule.pattern_state {
             let t = cell.generation as usize;
             // If the population of this generation just fell back to the maximum,
             // one more generation is at or below the maximum.
@@ -1682,7 +1558,7 @@ impl World {
 
         // Update the matched-literal counters of the nogood database. As in
         // [`set_cell`](World::set_cell), lookahead probes do not touch them.
-        if self.config.nogood && !self.in_probe && self.guard.active {
+        if !PLAIN && self.config.nogood && !self.in_probe && self.guard.active {
             let index = unsafe { self.cell_index(cell) } as u32;
             self.nogood_db.on_unset(index, state);
         }
@@ -1741,8 +1617,8 @@ impl World {
     ///
     /// The coordinates are [canonicalized](World::canonicalize_coord) before getting the reason.
     ///
-    /// If the cell is outside the world after canonicalization, returns [`Some(Reason::Known)`]
-    /// (cells outside the world are implicitly in the background state from the configuration).
+    /// If the cell is outside the world after canonicalization, returns
+    /// `Some(Reason::Known)` (outside cells use the configured background).
     ///
     /// If the cell is unknown, return [`None`].
     #[inline]
@@ -1778,11 +1654,10 @@ impl World {
         self.search_stats.steps
     }
 
-    /// Get the work counters of the search.
+    /// Get the counters of the search.
     ///
-    /// The counters are diagnostic and never affect the search; see
-    /// [`SearchStats`]. They accumulate across calls to
-    /// [`search`](World::search) and are not serialized.
+    /// See [`SearchStats`] for the counters that also control restarts and the
+    /// cost guard. The counters are not serialized.
     #[inline]
     pub const fn search_stats(&self) -> &SearchStats {
         &self.search_stats
@@ -1824,53 +1699,6 @@ impl World {
     #[inline]
     pub fn nogood_entries(&self) -> Option<usize> {
         self.config.nogood.then(|| self.nogood_db.len())
-    }
-
-    /// Get the most-used learned nogoods, for diagnostics.
-    ///
-    /// Return at most `n` entries ordered by descending use count. Entries
-    /// that have never been used are not returned. This merges the live
-    /// database with the bounded all-time record of the most-used evicted
-    /// entries, so an entry that was evicted after heavy use can still be
-    /// reported; entries that never made that record are not retained.
-    ///
-    /// The result is empty if [`Config::nogood`](Config::nogood) is disabled.
-    pub fn nogood_top(&self, n: usize) -> Vec<NogoodTop> {
-        if !self.config.nogood {
-            return Vec::new();
-        }
-        self.nogood_db
-            .top_entries(n)
-            .into_iter()
-            .map(|(uses, literals)| NogoodTop {
-                uses,
-                literals: literals
-                    .iter()
-                    .map(|&(index, state)| (self.index_to_coord(index), state))
-                    .collect(),
-            })
-            .collect()
-    }
-
-    /// Convert a cell index into the cell's coordinates.
-    ///
-    /// This is the inverse of the index computed by
-    /// [`get_cell_by_coord_ptr`](World::get_cell_by_coord_ptr), exposed for
-    /// diagnostics such as [`nogood_top`](World::nogood_top). The result is
-    /// the raw grid coordinate, including the `radius`-wide padding, and is
-    /// not canonicalized.
-    #[inline]
-    pub const fn index_to_coord(&self, index: u32) -> Coord {
-        let p = self.config.period as i32;
-        let w = self.config.width as i32 + 2 * self.rule.radius as i32;
-        let index = index as i32;
-        let t = index % p;
-        let rest = index / p;
-        (
-            rest % w - self.rule.radius as i32,
-            rest / w - self.rule.radius as i32,
-            t,
-        )
     }
 
     /// Get the search status.
@@ -2231,7 +2059,7 @@ impl World {
 
                 // Skip the cell if it already has a state.
                 if (*cell).state().is_none() {
-                    world.set_cell(&*cell, state, reason, None, false);
+                    world.set_cell::<false>(&*cell, state, reason, None, false);
                 }
             }
         }
@@ -2571,6 +2399,23 @@ mod test {
     }
 
     #[test]
+    fn test_plain_world_has_no_experimental_bookkeeping() {
+        // Inert tuning parameters do not select the experimental search path.
+        let config = Config::new("B3/S23", 3, 3, 2)
+            .with_nogood_capacity(32)
+            .with_restart_interval(8);
+        let world = World::new(config).unwrap();
+
+        assert!(world.config().is_plain());
+        assert!(world.trail_meta.is_empty());
+        assert!(world.cell_level.is_empty());
+        assert!(world.cell_pos.is_empty());
+        assert!(world.activity.is_empty());
+        assert!(!world.nogood_db.is_enabled());
+        assert_eq!(world.nogood_capacity(), None);
+    }
+
+    #[test]
     fn test_init_front_uses_half_column_for_vertical_reflection() {
         let world = World::new(
             Config::new("B3/S23", 4, 5, 1)
@@ -2724,7 +2569,7 @@ mod test {
         let dead_front_cell = world.get_cell_by_coord_ptr((0, 1, 0));
 
         unsafe {
-            world.set_cell(
+            world.set_cell::<false>(
                 &*alive_front_cell,
                 CellState::Alive,
                 Reason::Guessed,
@@ -2735,7 +2580,7 @@ mod test {
         assert_eq!(world.front_count, initial);
 
         unsafe {
-            world.set_cell(
+            world.set_cell::<false>(
                 &*dead_front_cell,
                 CellState::Dead,
                 Reason::Guessed,
@@ -2746,7 +2591,7 @@ mod test {
         assert_eq!(world.front_count, initial - 1);
 
         unsafe {
-            world.unset_cell(&*dead_front_cell);
+            world.unset_cell::<false>(&*dead_front_cell);
         }
         assert_eq!(world.front_count, initial);
     }
@@ -3082,14 +2927,22 @@ mod test {
         );
     }
 
+    /// Collect every reported RLE with its enumeration multiplicity.
+    ///
+    /// Comparing this map catches both changed solution sets and duplicate
+    /// enumeration; comparing only a set or a count can hide either failure.
+    fn solution_multiset(config: &Config) -> std::collections::BTreeMap<String, usize> {
+        let mut world = World::new(config.clone()).unwrap();
+        let mut solutions = std::collections::BTreeMap::new();
+        while world.search(None) == Status::Solved {
+            *solutions.entry(world.rle(0, true)).or_insert(0) += 1;
+        }
+        solutions
+    }
+
     /// Count the number of solutions of a configuration.
     fn count_solutions(config: &Config) -> usize {
-        let mut world = World::new(config.clone()).unwrap();
-        let mut count = 0;
-        while world.search(None) == Status::Solved {
-            count += 1;
-        }
-        count
+        solution_multiset(config).values().sum()
     }
 
     #[test]
@@ -3765,11 +3618,9 @@ mod test {
     }
 
     #[test]
-    fn test_backjump_nogood_enumeration_counts_match_plain() {
-        // Enumeration must not duplicate solutions: the *number* of solutions
-        // found by the experimental options must equal the number found by
-        // the plain chronological search, not just the sets of unique
-        // solutions. (Comparing sets alone hides duplicates.)
+    fn test_backjump_nogood_enumeration_matches_plain() {
+        // Compare both solution identities and multiplicities. Tiny nogood
+        // capacities also force frequent eviction and index reconstruction.
         let mut glide = Config::new("B3/S23", 4, 4, 4);
         glide.dx = 1;
         glide.dy = 1;
@@ -3803,61 +3654,32 @@ mod test {
             transformation,
             known,
         ] {
-            let expected = count_solutions(&config);
+            let expected = solution_multiset(&config);
             assert!(
-                expected > 0,
+                !expected.is_empty(),
                 "the test configuration {config:?} should have solutions"
             );
-            assert_eq!(
-                count_solutions(&config.clone().with_backjump()),
-                expected,
-                "backjump changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_nogood()),
-                expected,
-                "chronological nogood learning changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_nogood().with_backjump()),
-                expected,
-                "nogood with backjump changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_backjump().with_phase_saving()),
-                expected,
-                "backjump with phase saving changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_nogood().with_phase_saving()),
-                expected,
-                "nogood with phase saving changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_activity()),
-                expected,
-                "activity changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_backjump().with_activity()),
-                expected,
-                "activity with backjump changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_nogood().with_activity()),
-                expected,
-                "activity with nogood changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_activity().with_phase_saving()),
-                expected,
-                "activity with phase saving changed the number of solutions"
-            );
-            assert_eq!(
-                count_solutions(&config.with_activity().with_lookahead()),
-                expected,
-                "activity with lookahead changed the number of solutions"
-            );
+            let experiments = [
+                config.clone().with_backjump(),
+                config.clone().with_nogood(),
+                config.clone().with_nogood().with_backjump(),
+                config.clone().with_backjump().with_phase_saving(),
+                config.clone().with_nogood().with_phase_saving(),
+                config.clone().with_activity(),
+                config.clone().with_backjump().with_activity(),
+                config.clone().with_nogood().with_activity(),
+                config.clone().with_activity().with_phase_saving(),
+                config.clone().with_activity().with_lookahead(),
+                config.clone().with_nogood().with_nogood_capacity(2),
+                config.with_nogood().with_backjump().with_nogood_capacity(2),
+            ];
+            for experimental in experiments {
+                assert_eq!(
+                    solution_multiset(&experimental),
+                    expected,
+                    "experimental options changed enumeration for {experimental:?}"
+                );
+            }
         }
     }
 
@@ -3867,12 +3689,7 @@ mod test {
     /// solution and its generation rotation), so the sets of unique solutions
     /// are compared instead of the raw solution counts.
     fn solution_set(config: &Config) -> std::collections::BTreeSet<String> {
-        let mut world = World::new(config.clone()).unwrap();
-        let mut set = std::collections::BTreeSet::new();
-        while world.search(None) == Status::Solved {
-            set.insert(world.rle(0, true));
-        }
-        set
+        solution_multiset(config).into_keys().collect()
     }
 
     #[test]
@@ -4038,7 +3855,6 @@ mod test {
         assert_eq!(world.search(None), Status::Solved);
         let stats = world.search_stats();
         assert!(stats.pair_consistency_checks > 0);
-        assert!(stats.pair_consistency_assignments > 0);
         assert!(
             stats.pair_consistency_deductions + stats.pair_consistency_conflicts > 0,
             "the pair consistency check never produced a fact"
@@ -4146,20 +3962,21 @@ mod test {
 
     #[test]
     fn test_guard_suspension_preserves_solutions() {
-        // Enumerate with the guard enabled and a tiny budget, so that the
-        // machinery is suspended and re-probed many times; the solution set
-        // must match the search with the machinery always active.
-        fn guarded_solution_set(config: &Config) -> (std::collections::BTreeSet<String>, u64, u64) {
+        // Frequent suspension and resumption must preserve both the solution
+        // set and the number of times each solution is reported.
+        fn guarded_solutions(
+            config: &Config,
+        ) -> (std::collections::BTreeMap<String, usize>, u64, u64) {
             let mut world = World::new(config.clone()).unwrap();
             world.guard.budget = 0;
             world.guard.interval = 1;
             world.guard.suspension = 4;
-            let mut set = std::collections::BTreeSet::new();
+            let mut solutions = std::collections::BTreeMap::new();
             while world.search(None) == Status::Solved {
-                set.insert(world.rle(0, true));
+                *solutions.entry(world.rle(0, true)).or_insert(0) += 1;
             }
             (
-                set,
+                solutions,
                 world.search_stats().guard_suspensions,
                 world.search_stats().guard_resumes,
             )
@@ -4180,13 +3997,13 @@ mod test {
                 config.clone().with_nogood_guard(),
                 config.with_nogood_guard().with_backjump(),
             ] {
-                let (guarded, suspensions, resumes) = guarded_solution_set(&config);
+                let (guarded, suspensions, resumes) = guarded_solutions(&config);
                 total_resumes += resumes;
                 assert!(suspensions > 0, "the guard never suspended for {config:?}");
                 assert_eq!(
-                    solution_set(&config),
+                    solution_multiset(&config),
                     guarded,
-                    "the cost guard changes the solution set for {config:?}"
+                    "the cost guard changes enumeration for {config:?}"
                 );
             }
         }

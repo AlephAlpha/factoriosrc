@@ -187,6 +187,13 @@ pub struct LifeCell {
     /// [`None`] if the cell is unknown.
     pub(crate) reason: Cell<Option<Reason>>,
 
+    /// The last state assigned to the cell, used by phase saving.
+    ///
+    /// This is not cleared when the cell is unset. It occupies padding before
+    /// the pointer fields, so enabling the heuristic does not enlarge the cell
+    /// graph on 64-bit targets.
+    pub(crate) phase: Cell<Option<CellState>>,
+
     /// Whether the cell is on the front, i.e. the first row or column, depending on the search order.
     ///
     /// This is used to ensure that the front is always non-empty.
@@ -226,15 +233,6 @@ pub struct LifeCell {
     /// For a non-totalistic rule, the entries keep their original positions,
     /// which may be interleaved with null entries.
     pub(crate) neighborhood: [*const Self; MAX_NEIGHBORHOOD_SIZE],
-
-    /// The last state of the cell.
-    ///
-    /// This is used by the phase saving heuristic: when a cell is guessed
-    /// again, the last state it was set to is tried first.
-    ///
-    /// This is set in [`World::set_cell`] when phase saving is enabled, and
-    /// is not cleared when the cell is unset.
-    pub(crate) phase: Cell<Option<CellState>>,
 }
 
 impl LifeCell {

@@ -113,14 +113,12 @@ impl World {
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
     #[inline(always)]
-    unsafe fn check_descriptor(&mut self, cell: &LifeCell) -> Option<()> {
-        self.search_stats.descriptor_checks += 1;
-
+    unsafe fn check_descriptor<const PLAIN: bool>(&mut self, cell: &LifeCell) -> Option<()> {
         unsafe {
             // For a Generations rule, the exact states of the cell and its
             // successor matter, so a different check is needed.
             if self.rule.is_generations() {
-                return self.check_generations(cell);
+                return self.check_generations::<PLAIN>(cell);
             }
 
             let result = self.rule.implies(cell.descriptor());
@@ -139,7 +137,7 @@ impl World {
                 return None;
             }
 
-            self.check_descriptor_implied(cell, result)
+            self.check_descriptor_implied::<PLAIN>(cell, result)
         }
     }
 
@@ -153,7 +151,7 @@ impl World {
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
     #[inline(never)]
-    unsafe fn check_descriptor_implied(
+    unsafe fn check_descriptor_implied<const PLAIN: bool>(
         &mut self,
         cell: &LifeCell,
         result: CheckResult,
@@ -174,7 +172,7 @@ impl World {
                     CellState::Dead
                 };
 
-                self.set_cell(
+                self.set_cell::<PLAIN>(
                     successor,
                     state,
                     Reason::Deduced,
@@ -196,7 +194,7 @@ impl World {
                     CellState::Dead
                 };
 
-                self.set_cell(
+                self.set_cell::<PLAIN>(
                     cell,
                     state,
                     Reason::Deduced,
@@ -221,7 +219,7 @@ impl World {
                     if let Some(neighbor) = cell.neighborhood[i].as_ref()
                         && neighbor.state().is_none()
                     {
-                        self.set_cell(
+                        self.set_cell::<PLAIN>(
                             neighbor,
                             state,
                             Reason::Deduced,
@@ -238,7 +236,7 @@ impl World {
             // The "all unknown neighbors are dead or alive" implication above is too strong
             // for a non-totalistic rule, where the arrangement of the neighbors matters.
             if result.forced() != 0 {
-                self.set_forced_neighbors(cell, result);
+                self.set_forced_neighbors::<PLAIN>(cell, result);
             }
 
             Some(())
@@ -274,7 +272,7 @@ impl World {
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
     #[inline(always)]
-    unsafe fn check_generations(&mut self, cell: &LifeCell) -> Option<()> {
+    unsafe fn check_generations<const PLAIN: bool>(&mut self, cell: &LifeCell) -> Option<()> {
         unsafe {
             let num_states = self.rule.num_states();
             let state = cell.state();
@@ -290,7 +288,13 @@ impl World {
                         Some(_) => None,
                         None => {
                             if let Some(successor) = cell.successor.as_ref() {
-                                self.set_cell(successor, expected, Reason::Deduced, None, false);
+                                self.set_cell::<PLAIN>(
+                                    successor,
+                                    expected,
+                                    Reason::Deduced,
+                                    None,
+                                    false,
+                                );
                             }
                             Some(())
                         }
@@ -323,7 +327,7 @@ impl World {
                             .flags()
                             .contains(Implication::CurrentAlive)
                         {
-                            self.set_cell(
+                            self.set_cell::<PLAIN>(
                                 cell,
                                 CellState::from_number(num_states - 1),
                                 Reason::Deduced,
@@ -341,9 +345,21 @@ impl World {
                             return None;
                         }
                         if result.flags().contains(Implication::CurrentAlive) {
-                            self.set_cell(cell, CellState::Alive, Reason::Deduced, None, false);
+                            self.set_cell::<PLAIN>(
+                                cell,
+                                CellState::Alive,
+                                Reason::Deduced,
+                                None,
+                                false,
+                            );
                         } else if result.flags().contains(Implication::CurrentDead) {
-                            self.set_cell(cell, CellState::Dead, Reason::Deduced, None, false);
+                            self.set_cell::<PLAIN>(
+                                cell,
+                                CellState::Dead,
+                                Reason::Deduced,
+                                None,
+                                false,
+                            );
                         }
                         if result.flags().contains(Implication::NeighborhoodAlive) {
                             for neighbor in &cell.neighborhood[..cell.neighborhood_len] {
@@ -351,7 +367,7 @@ impl World {
                                 if let Some(neighbor) = neighbor.as_ref()
                                     && neighbor.state().is_none()
                                 {
-                                    self.set_cell(
+                                    self.set_cell::<PLAIN>(
                                         neighbor,
                                         CellState::Alive,
                                         Reason::Deduced,
@@ -366,7 +382,7 @@ impl World {
 
                     // The cell must be in the previous dying state.
                     Some(CellState::Dying(i)) => {
-                        self.set_cell(
+                        self.set_cell::<PLAIN>(
                             cell,
                             CellState::from_number(i - 1),
                             Reason::Deduced,
@@ -394,7 +410,7 @@ impl World {
                         return None;
                     }
 
-                    self.check_generations_implied(cell, state, result)
+                    self.check_generations_implied::<PLAIN>(cell, state, result)
                 }
             }
         }
@@ -411,7 +427,7 @@ impl World {
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
     #[inline(never)]
-    unsafe fn check_generations_implied(
+    unsafe fn check_generations_implied<const PLAIN: bool>(
         &mut self,
         cell: &LifeCell,
         state: Option<CellState>,
@@ -436,7 +452,7 @@ impl World {
                     CellState::Dead
                 };
 
-                self.set_cell(successor, state, Reason::Deduced, None, false);
+                self.set_cell::<PLAIN>(successor, state, Reason::Deduced, None, false);
 
                 return Some(());
             }
@@ -451,7 +467,13 @@ impl World {
                     if let Some(neighbor) = neighbor.as_ref()
                         && neighbor.state().is_none()
                     {
-                        self.set_cell(neighbor, CellState::Alive, Reason::Deduced, None, false);
+                        self.set_cell::<PLAIN>(
+                            neighbor,
+                            CellState::Alive,
+                            Reason::Deduced,
+                            None,
+                            false,
+                        );
                     }
                 }
             }
@@ -470,7 +492,7 @@ impl World {
                     }
                 }
                 if forced != 0 {
-                    self.set_forced_neighbors(cell, CheckResult::new(flags, forced));
+                    self.set_forced_neighbors::<PLAIN>(cell, CheckResult::new(flags, forced));
                 }
             }
 
@@ -488,7 +510,11 @@ impl World {
     ///
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
-    unsafe fn set_forced_neighbors(&mut self, cell: &LifeCell, result: CheckResult) {
+    unsafe fn set_forced_neighbors<const PLAIN: bool>(
+        &mut self,
+        cell: &LifeCell,
+        result: CheckResult,
+    ) {
         unsafe {
             let mut forced = result.forced();
 
@@ -500,7 +526,7 @@ impl World {
                     && let Some(neighbor) = cell.neighborhood[i].as_ref()
                     && neighbor.state().is_none()
                 {
-                    self.set_cell(
+                    self.set_cell::<PLAIN>(
                         neighbor,
                         state,
                         Reason::Deduced,
@@ -527,16 +553,15 @@ impl World {
     /// The cell must be in the same world as `self`.
     /// Otherwise the behavior is undefined.
     #[inline]
-    unsafe fn check_affected(&mut self, cell: &LifeCell) -> Result<(), Confl> {
-        self.search_stats.check_affected_calls += 1;
-
+    unsafe fn check_affected<const PLAIN: bool>(&mut self, cell: &LifeCell) -> Result<(), Confl> {
         unsafe {
             // A learned nogood is fully matched by the current partial
             // assignment: no solution can extend it. The flag is re-validated
             // here, because the search may have unwound past the match since
             // it was queued (the queue can empty right after the match, and
             // the step may end with a direct backtrack).
-            if let Some(id) = self.pending_nogood_confl.take() {
+            if !PLAIN && let Some(id) = self.pending_nogood_confl {
+                self.pending_nogood_confl = None;
                 let cells = self.cells_ptr as *const LifeCell;
                 let mut state_of = |i: u32| (*cells.add(i as usize)).state();
                 if self.nogood_db.is_full_match(id, &mut state_of) {
@@ -559,7 +584,7 @@ impl World {
             for i in 0..cell.symmetry.len() {
                 let symmetry = &*cell.symmetry[i];
                 match symmetry.state() {
-                    None => self.set_cell(
+                    None => self.set_cell::<PLAIN>(
                         symmetry,
                         state,
                         Reason::Deduced,
@@ -574,11 +599,12 @@ impl World {
             }
 
             // Check the neighborhood descriptor of the cell itself.
-            self.check_descriptor(cell).ok_or(Confl::Rule(cell))?;
+            self.check_descriptor::<PLAIN>(cell)
+                .ok_or(Confl::Rule(cell))?;
 
             // Check the neighborhood descriptor of the predecessor.
             if let Some(predecessor) = cell.predecessor.as_ref() {
-                self.check_descriptor(predecessor)
+                self.check_descriptor::<PLAIN>(predecessor)
                     .ok_or(Confl::Rule(predecessor))?;
             }
 
@@ -590,14 +616,14 @@ impl World {
                 for neighbor in &cell.neighborhood[..cell.neighborhood_len] {
                     // Safety: the neighbors are in the same world as the cell.
                     let neighbor = &**neighbor;
-                    self.check_descriptor(neighbor)
+                    self.check_descriptor::<PLAIN>(neighbor)
                         .ok_or(Confl::Rule(neighbor))?;
                 }
             } else {
                 for neighbor in &cell.neighborhood[..cell.neighborhood_len] {
                     // Safety: the neighbors are in the same world as the cell.
                     if let Some(neighbor) = neighbor.as_ref() {
-                        self.check_descriptor(neighbor)
+                        self.check_descriptor::<PLAIN>(neighbor)
                             .ok_or(Confl::Rule(neighbor))?;
                     }
                 }
@@ -610,28 +636,40 @@ impl World {
     /// Check all cells in the stack that have not been checked yet.
     ///
     /// If a conflict is found, return the reason as an [`Err`].
-    fn check_stack(&mut self) -> Result<(), Confl> {
-        self.check_stack_with_cap(None)
-    }
-
-    /// Check all cells in the stack that have not been checked yet.
-    ///
-    /// If a conflict is found, return the reason as an [`Err`].
-    ///
-    /// If `cap` is [`Some`], stop checking after `cap` cells have been set
-    /// since the beginning of the call, even if there are more cells to check.
-    fn check_stack_with_cap(&mut self, cap: Option<usize>) -> Result<(), Confl> {
-        let stack_len = self.stack.len();
-        self.search_stats.queued_cells += (self.stack.len() - self.stack_index) as u64;
+    fn check_stack<const PLAIN: bool>(&mut self) -> Result<(), Confl> {
+        if !PLAIN && self.config.nogood_guard {
+            self.search_stats.queued_cells += (self.stack.len() - self.stack_index) as u64;
+        }
 
         while self.stack_index < self.stack.len() {
-            if cap.is_some_and(|cap| self.stack.len() - stack_len > cap) {
+            unsafe {
+                let cell = &*self.stack[self.stack_index].0;
+                self.check_affected::<PLAIN>(cell)?;
+                self.stack_index += 1;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Check the propagation queue during a lookahead probe.
+    ///
+    /// Stop after `cap` cells have been set since the beginning of the call,
+    /// even if there are more cells to check.
+    fn check_stack_with_cap(&mut self, cap: usize) -> Result<(), Confl> {
+        let stack_len = self.stack.len();
+        if self.config.nogood_guard {
+            self.search_stats.queued_cells += (self.stack.len() - self.stack_index) as u64;
+        }
+
+        while self.stack_index < self.stack.len() {
+            if self.stack.len() - stack_len > cap {
                 break;
             }
 
             unsafe {
                 let cell = &*self.stack[self.stack_index].0;
-                self.check_affected(cell)?;
+                self.check_affected::<false>(cell)?;
                 self.stack_index += 1;
             }
         }
@@ -737,7 +775,6 @@ impl World {
                 eligible[..candidate_len].copy_from_slice(&candidates[..candidate_len]);
                 eligible_len = candidate_len;
             } else {
-                self.search_stats.pair_consistency_skips += 1;
                 for &candidate_index in &candidates[1..candidate_len] {
                     let candidate = unsafe { self.cell_by_index(candidate_index as u32) };
                     let (shared, union) = unsafe {
@@ -746,8 +783,6 @@ impl World {
                     if shared >= 2 && union <= consistency::PAIR_UNKNOWN_LIMIT {
                         eligible[eligible_len] = candidate_index;
                         eligible_len += 1;
-                    } else {
-                        self.search_stats.pair_consistency_skips += 1;
                     }
                 }
             }
@@ -757,16 +792,13 @@ impl World {
             let candidate = unsafe { self.cell_by_index(candidate_index as u32) };
             let result = unsafe { consistency::check_pair(&self.rule, source, &*candidate) };
             self.search_stats.pair_consistency_checks += 1;
-            self.search_stats.pair_consistency_assignments += result.assignments;
 
             if result.assignments > 0 {
                 joins += 1;
             }
 
             match result.outcome {
-                PairCheck::TooFewShared | PairCheck::TooManyUnknowns => {
-                    self.search_stats.pair_consistency_skips += 1;
-                }
+                PairCheck::TooFewShared | PairCheck::TooManyUnknowns => {}
                 PairCheck::NoNewFact => {}
                 PairCheck::Conflict => {
                     self.search_stats.pair_consistency_conflicts += 1;
@@ -776,7 +808,7 @@ impl World {
                     self.search_stats.pair_consistency_deductions += 1;
                     let antecedent = unsafe { self.pair_antecedent(source_ptr, candidate, target) };
                     unsafe {
-                        self.set_cell(&*target, state, Reason::Deduced, antecedent, false);
+                        self.set_cell::<false>(&*target, state, Reason::Deduced, antecedent, false);
                     }
                     return PairStep::Deduced;
                 }
@@ -869,12 +901,15 @@ impl World {
     /// - If this goes back to the time before the search started, return [`NoSolution`](Status::NoSolution).
     /// - Otherwise, return [`Running`](Status::Running).
     fn backtrack(&mut self) -> Status {
-        self.search_stats.backtracks += 1;
+        self.backtrack_impl::<false>()
+    }
 
-        // Rebuild the clause-reason arena if the unwind has left a lot of
-        // garbage in it. This is a no-op unless the arena outgrew the live
-        // reasons by the compaction margin.
-        self.maybe_compact_reason_arena();
+    /// The backtracking implementation, specialized for the plain search.
+    fn backtrack_impl<const PLAIN: bool>(&mut self) -> Status {
+        if !PLAIN {
+            // Rebuild the clause-reason arena if the unwind has left garbage.
+            self.maybe_compact_reason_arena();
+        }
 
         // With activity-based branching, a decision may be made on a cell that
         // is later in the chain than the earliest unknown cell, so the cells
@@ -882,7 +917,7 @@ impl World {
         // then be moved to the earliest cell that becomes unknown again,
         // instead of the chain successor of the guessed cell. When activity is
         // disabled, the classic `cell.next` behavior is kept unchanged.
-        let track = self.config.activity;
+        let track = !PLAIN && self.config.activity;
 
         // The earliest unknown cell of the chain seen so far. The cursor is
         // always unknown at this point, so it is the initial candidate.
@@ -895,7 +930,9 @@ impl World {
 
         while let Some((cell, reason)) = self.stack.pop() {
             unsafe {
-                self.pop_meta();
+                if !PLAIN {
+                    self.pop_meta();
+                }
                 let cell = &*cell;
                 match reason {
                     Reason::Known => break,
@@ -907,7 +944,7 @@ impl World {
                                 resume = cell;
                             }
                         }
-                        self.unset_cell(cell);
+                        self.unset_cell::<PLAIN>(cell);
                     }
                     Reason::Guessed => {
                         let state = cell.state().unwrap();
@@ -915,13 +952,13 @@ impl World {
                         if !track {
                             self.start = cell.next;
                         }
-                        self.unset_cell(cell);
+                        self.unset_cell::<PLAIN>(cell);
 
                         if self.rule.is_generations() {
                             let next = CellState::from_number(
                                 ((state.number() as u16 + 1) % self.rule.num_states() as u16) as u8,
                             );
-                            self.set_cell(
+                            self.set_cell::<PLAIN>(
                                 cell,
                                 next,
                                 Reason::TryAnother(self.rule.num_states() - 2),
@@ -940,7 +977,7 @@ impl World {
                             // The cell itself has been unset, so the query
                             // sees exactly the context that the flipped
                             // assignment would live in.
-                            if self.config.nogood && self.guard.active {
+                            if !PLAIN && self.config.nogood && self.guard.active {
                                 let index = self.cell_index(cell) as u32;
                                 // Read the cell states through a copy of the
                                 // cells pointer, so that the closure does not
@@ -967,7 +1004,7 @@ impl World {
                                 }
                             }
 
-                            self.set_cell(cell, !state, Reason::Deduced, None, true);
+                            self.set_cell::<PLAIN>(cell, !state, Reason::Deduced, None, true);
                         }
                         if track {
                             self.start = resume;
@@ -980,7 +1017,7 @@ impl World {
                         if !track {
                             self.start = cell.next;
                         }
-                        self.unset_cell(cell);
+                        self.unset_cell::<PLAIN>(cell);
 
                         let next = CellState::from_number(
                             ((state.number() as u16 + 1) % self.rule.num_states() as u16) as u8,
@@ -990,7 +1027,7 @@ impl World {
                         } else {
                             Reason::TryAnother(n - 1)
                         };
-                        self.set_cell(cell, next, reason, None, false);
+                        self.set_cell::<PLAIN>(cell, next, reason, None, false);
                         if track {
                             self.start = resume;
                         }
@@ -1081,7 +1118,7 @@ impl World {
             }
             self.stack.pop();
             self.pop_meta();
-            unsafe { self.unset_cell(&*cell) };
+            unsafe { self.unset_cell::<false>(&*cell) };
         }
 
         self.stack_index = self.stack.len();
@@ -1113,7 +1150,7 @@ impl World {
     /// If lookahead is enabled for a 2-state rule, the two states of the cell
     /// are probed first, and the result determines the state to guess, or
     /// whether the search should backtrack.
-    fn guess(&mut self) -> GuessResult {
+    fn guess<const PLAIN: bool>(&mut self) -> GuessResult {
         unsafe {
             // Advance the cursor past the cells that are already known. The
             // cells before the cursor are always known, so reaching the end of
@@ -1134,7 +1171,7 @@ impl World {
             // cell may be later in the chain than the cursor, so the cursor is
             // not advanced here; the next call advances it past the cells that
             // this guess made known.
-            let cell = if self.config.activity {
+            let cell = if !PLAIN && self.config.activity {
                 self.select_branch_cell(self.start)
             } else {
                 self.start
@@ -1146,11 +1183,10 @@ impl World {
             //
             // The `Config::check` rejects lookahead for Generations
             // rules, so this condition is only a defense in depth.
-            if self.config.lookahead && !self.rule.is_generations() {
+            if !PLAIN && self.config.lookahead && !self.rule.is_generations() {
                 match self.probe(cell) {
                     Some(state) => {
-                        self.search_stats.guesses += 1;
-                        self.set_cell(cell, state, Reason::Guessed, None, true);
+                        self.set_cell::<PLAIN>(cell, state, Reason::Guessed, None, true);
                         return GuessResult::Guessed;
                     }
                     // Neither state is possible: the current partial
@@ -1161,7 +1197,8 @@ impl World {
 
             // If phase saving is enabled and the cell has been set
             // before, guess its last state first.
-            let state = if self.config.phase_saving
+            let state = if !PLAIN
+                && self.config.phase_saving
                 && let Some(phase) = cell.phase.get()
             {
                 phase
@@ -1178,8 +1215,10 @@ impl World {
                     }
                 }
             };
-            self.search_stats.guesses += 1;
-            self.set_cell(cell, state, Reason::Guessed, None, true);
+            self.set_cell::<PLAIN>(cell, state, Reason::Guessed, None, true);
+            if PLAIN {
+                self.start = cell.next;
+            }
             GuessResult::Guessed
         }
     }
@@ -1252,11 +1291,9 @@ impl World {
 
             self.in_probe = true;
             unsafe {
-                self.set_cell(cell, state, Reason::Guessed, None, true);
+                self.set_cell::<false>(cell, state, Reason::Guessed, None, true);
             }
-            let ok = self
-                .check_stack_with_cap(Some(MAX_PROBE_DEDUCTIONS))
-                .is_ok();
+            let ok = self.check_stack_with_cap(MAX_PROBE_DEDUCTIONS).is_ok();
 
             let score = self.stack.len() - stack_len;
 
@@ -1267,7 +1304,7 @@ impl World {
                 let (probe_cell, _) = self.stack.pop().unwrap();
                 unsafe {
                     self.pop_meta();
-                    self.unset_cell(&*probe_cell);
+                    self.unset_cell::<false>(&*probe_cell);
                 }
             }
             self.in_probe = false;
@@ -1360,7 +1397,7 @@ impl World {
                     &self.clause_scratch,
                 );
 
-                self.set_cell(
+                self.set_cell::<false>(
                     target_cell,
                     !blocked,
                     Reason::Deduced,
@@ -1457,39 +1494,41 @@ impl World {
 
     /// One step of the search.
     ///
-    /// Check all cells in the stack that have not been checked yet,
-    /// backtrack if a conflict is found, and make a guess if all cells are checked.
-    fn step(&mut self) -> Status {
-        self.guard_check();
+    /// `PLAIN` removes every experimental hook at compile time. Both variants
+    /// share the same source, so the default path stays close to the original
+    /// chronological search without duplicating its logic.
+    fn step_impl<const PLAIN: bool>(&mut self) -> Status {
+        if !PLAIN {
+            self.guard_check();
+        }
 
-        match self.check_stack() {
+        match self.check_stack::<PLAIN>() {
             Ok(()) => {
-                // Ordinary propagation has reached a fixed point. Try a small
-                // number of exact pair checks before branching.
-                match self.pair_consistency_step() {
-                    PairStep::Deduced => Status::Running,
-                    PairStep::Conflict(confl) => self.handle_conflict(confl),
-                    PairStep::None => {
-                        // All cells have been checked.
-                        match self.guess() {
-                            // A guess was made.
-                            GuessResult::Guessed => Status::Running,
-                            // All cells are known.
-                            GuessResult::Solved => Status::Solved,
-                            // Lookahead found that the current partial
-                            // assignment is contradictory.
-                            GuessResult::Conflict => {
-                                self.search_stats.conflicts += 1;
-                                self.backtrack()
-                            }
-                        }
+                if !PLAIN {
+                    match self.pair_consistency_step() {
+                        PairStep::Deduced => return Status::Running,
+                        PairStep::Conflict(confl) => return self.handle_conflict(confl),
+                        PairStep::None => {}
+                    }
+                }
+
+                match self.guess::<PLAIN>() {
+                    GuessResult::Guessed => Status::Running,
+                    GuessResult::Solved => Status::Solved,
+                    GuessResult::Conflict => {
+                        self.search_stats.conflicts += 1;
+                        self.backtrack_impl::<PLAIN>()
                     }
                 }
             }
-            // A conflict was found. If the conflict analysis machinery is
-            // enabled and the conflict is a local one, `handle_conflict`
-            // analyzes it; otherwise it backtracks chronologically.
-            Err(confl) => self.handle_conflict(confl),
+            Err(confl) => {
+                if PLAIN {
+                    self.search_stats.conflicts += 1;
+                    self.backtrack_impl::<true>()
+                } else {
+                    self.handle_conflict(confl)
+                }
+            }
         }
     }
 
@@ -1599,7 +1638,6 @@ impl World {
     /// backtracks chronologically.
     fn analyze(&mut self, confl: Confl) -> Status {
         debug_assert!(self.config.analysis_enabled());
-        self.search_stats.analyses += 1;
 
         // The previous backtracks may have left garbage in the clause-reason
         // arena; compact it before this analysis adds more reasons.
@@ -1726,7 +1764,6 @@ impl World {
             // Resolve this literal: unmark it, and replace it by its antecedent.
             self.seen_stamp[index] = 0;
             seen_count -= 1;
-            self.search_stats.analysis_resolutions += 1;
 
             let antecedent = self.trail_meta[i].antecedent.clone();
             let ok = unsafe { self.reason_literals(lit, antecedent, i, &mut literals) };
@@ -1855,7 +1892,7 @@ impl World {
                     }
                 }
                 self.pop_meta();
-                self.unset_cell(&*cell);
+                self.unset_cell::<false>(&*cell);
             }
         }
 
@@ -1885,7 +1922,7 @@ impl World {
         // learned clause.
         unsafe {
             let uip = &*uip;
-            self.set_cell(uip, !state, Reason::Deduced, Some(antecedent), false);
+            self.set_cell::<false>(uip, !state, Reason::Deduced, Some(antecedent), false);
         }
 
         Status::Running
@@ -1924,11 +1961,6 @@ impl World {
     /// starts fully matched; the chronological backtracking that follows
     /// unsets the cell and brings the matched counter back in sync.
     ///
-    /// The LBD analogue of the entry is `1 +` the number of distinct decision
-    /// levels of the clause literals. The levels are all below the current
-    /// level (conflict analysis resolves current-level literals away), so the
-    /// 1-UIP carries the only current-level literal; the LBD is diagnostic
-    /// state for now, see [`NogoodStats`](crate::NogoodStats).
     fn learn_analysis_nogood(
         &mut self,
         uip: *const LifeCell,
@@ -1947,23 +1979,13 @@ impl World {
             }
         }
 
-        // Safety: the clause cells are in the same world as `self`.
-        self.lbd_scratch.clear();
-        for &lit in clause.iter() {
-            let level = unsafe { self.cell_level[self.cell_index(lit)] };
-            self.lbd_scratch.push(level);
-        }
-        self.lbd_scratch.sort_unstable();
-        self.lbd_scratch.dedup();
-        let lbd = (self.lbd_scratch.len() + 1) as u8;
-
         // Read the cell states through a copy of the cells pointer, so that
         // the callback does not borrow `self` while the database (a field of
         // `self`) is borrowed mutably.
         let cells = self.cells_ptr as *const LifeCell;
         let mut state_of = |i: u32| unsafe { (*cells.add(i as usize)).state() };
         self.nogood_db
-            .learn(literals.into_boxed_slice(), lbd, &mut state_of);
+            .learn(literals.into_boxed_slice(), &mut state_of);
     }
 
     /// Collect the known cells in the neighborhood descriptor of a cell.
@@ -2093,7 +2115,6 @@ impl World {
             }
             None => true,
         };
-        self.search_stats.analysis_literals += literals.len() as u64;
         self.search_stats.analysis_scanned += scanned;
         result
     }
@@ -2148,6 +2169,7 @@ impl World {
     pub fn search(&mut self, max_steps: impl Into<Option<usize>>) -> Status {
         let mut steps = 0;
         let max_steps = max_steps.into();
+        let plain = self.config.is_plain();
 
         let mut status = match self.status {
             // If the current status is `Solved`, backtrack to find the next solution.
@@ -2172,25 +2194,37 @@ impl World {
                             .saturating_add(self.restart_unit());
                     }
                 }
-                self.backtrack()
+                if plain {
+                    self.backtrack_impl::<true>()
+                } else {
+                    self.backtrack()
+                }
             }
             Status::NoSolution => Status::NoSolution,
             _ => Status::Running,
         };
 
         while status == Status::Running && max_steps.is_none_or(|max_steps| steps < max_steps) {
-            status = self.step();
+            status = if plain {
+                self.step_impl::<true>()
+            } else {
+                self.step_impl::<false>()
+            };
 
             // If a pattern is found, check that its period is correct,
             // and backtrack if not.
             if status == Status::Solved && !self.check_period() {
                 self.search_stats.conflicts += 1;
-                status = self.backtrack();
+                status = if plain {
+                    self.backtrack_impl::<true>()
+                } else {
+                    self.backtrack()
+                };
             }
 
             // A restart is only performed while the search is still running,
             // so a reported solution is never discarded by a restart.
-            if status == Status::Running && self.restart_due() {
+            if !plain && status == Status::Running && self.restart_due() {
                 status = self.restart();
             }
 

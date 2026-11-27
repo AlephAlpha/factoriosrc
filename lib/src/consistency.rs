@@ -520,4 +520,46 @@ mod tests {
         assert_eq!(result.assignments, 64);
         assert_eq!(result.outcome, PairCheck::Conflict);
     }
+
+    #[test]
+    fn test_pair_check_enforces_the_search_limit() {
+        let rule = RuleTable::new(&parse_rule("B3/S23").unwrap()).unwrap();
+        let (cells, first, second, _) = fixture(
+            &[(-1, 0), (-1, 1)],
+            false,
+            &[(2, -1, CellState::Dead), (2, 1, CellState::Dead)],
+        );
+
+        // The wide fixture is useful for the exact tests above, but production
+        // must skip it before enumerating any of its 256 assignments.
+        let result = unsafe { check_pair(&rule, &cells[first], &cells[second]) };
+        assert_eq!(result.outcome, PairCheck::TooManyUnknowns);
+        assert_eq!(result.assignments, 0);
+    }
+
+    #[test]
+    fn test_pair_check_requires_two_shared_unknowns() {
+        let rule = RuleTable::new(&parse_rule("B3/S23").unwrap()).unwrap();
+        let known = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (2, -1),
+            (-1, 0),
+            (1, 0),
+            (2, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+            (2, 1),
+        ];
+        let extra = known.map(|(x, y)| (x, y, CellState::Dead));
+        let (cells, first, second, _) = fixture(&[], false, &extra);
+
+        // Only the first center is unknown. It is also a neighbor of the
+        // second center, so the scopes share one unknown cell, not two.
+        let result = unsafe { check_pair(&rule, &cells[first], &cells[second]) };
+        assert_eq!(result.outcome, PairCheck::TooFewShared);
+        assert_eq!(result.assignments, 0);
+    }
 }

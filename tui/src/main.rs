@@ -40,56 +40,12 @@ fn run_no_tui(
             OutputFormat::Json => {
                 let rle = solved.then(|| world.rle(generation, true));
                 let nogood = world.nogood_stats().map(|stats| {
-                    let histogram = |values: &[u64]| {
-                        values
-                            .iter()
-                            .enumerate()
-                            .filter(|&(_, &count)| count > 0)
-                            .map(|(index, &count)| serde_json::json!([index, count]))
-                            .collect::<Vec<_>>()
-                    };
-                    let top = world
-                        .nogood_top(16)
-                        .into_iter()
-                        .map(|entry| {
-                            serde_json::json!({
-                                "uses": entry.uses,
-                                "literals": entry
-                                    .literals
-                                    .iter()
-                                    .map(|&((x, y, t), state)| {
-                                        serde_json::json!([x, y, t, state.number()])
-                                    })
-                                    .collect::<Vec<_>>(),
-                            })
-                        })
-                        .collect::<Vec<_>>();
                     serde_json::json!({
                         "learned": stats.learned,
                         "hits": stats.hits,
                         "fired": stats.fired,
-                        "evicted": stats.evicted,
                         "reductions": stats.reductions,
-                        "queries": stats.queries,
-                        "capped_queries": stats.capped_queries,
-                        "filtered_candidates": stats.filtered_candidates,
-                        "literals_total": stats.literals_total,
-                        "rejected_long": stats.rejected_long,
-                        "used_learned": stats.used_learned,
-                        "full_matches": stats.full_matches,
-                        "length_histogram": histogram(&stats.length_histogram),
-                        "lbd_histogram": histogram(&stats.lbd_histogram),
-                        "used_length_histogram": histogram(&stats.used_length_histogram),
-                        "used_lbd_histogram": histogram(&stats.used_lbd_histogram),
-                        "reuse_distance_histogram": histogram(&stats.reuse_distance_histogram),
-                        "evicted_unused": stats.evicted_unused,
-                        "evicted_uses_total": stats.evicted_uses_total,
-                        "relearned_evicted": stats.relearned_evicted,
-                        "evicted_memory_flushes": stats.evicted_memory_flushes,
-                        "fire_attempts": stats.fire_attempts,
-                        "learned_ready": stats.learned_ready,
                         "bucket_updates": stats.bucket_updates,
-                        "top": top,
                     })
                 });
                 let search = world.search_stats();
@@ -115,24 +71,13 @@ fn run_no_tui(
                     "nogood_entries": world.nogood_entries(),
                     "search_stats": {
                         "steps": search.steps,
-                        "guesses": search.guesses,
-                        "cell_sets": search.cell_sets,
-                        "cell_unsets": search.cell_unsets,
-                        "check_affected_calls": search.check_affected_calls,
-                        "descriptor_checks": search.descriptor_checks,
-                        "pair_consistency_checks": search.pair_consistency_checks,
-                        "pair_consistency_assignments": search.pair_consistency_assignments,
-                        "pair_consistency_deductions": search.pair_consistency_deductions,
-                        "pair_consistency_conflicts": search.pair_consistency_conflicts,
-                        "pair_consistency_skips": search.pair_consistency_skips,
-                        "backtracks": search.backtracks,
-                        "analyses": search.analyses,
                         "conflicts": search.conflicts,
                         "restarts": search.restarts,
-                        "analysis_resolutions": search.analysis_resolutions,
-                        "analysis_literals": search.analysis_literals,
-                        "analysis_scanned": search.analysis_scanned,
                         "queued_cells": search.queued_cells,
+                        "analysis_scanned": search.analysis_scanned,
+                        "pair_consistency_checks": search.pair_consistency_checks,
+                        "pair_consistency_deductions": search.pair_consistency_deductions,
+                        "pair_consistency_conflicts": search.pair_consistency_conflicts,
                         "guard_suspensions": search.guard_suspensions,
                         "guard_resumes": search.guard_resumes,
                     },

@@ -272,206 +272,101 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub new_state: NewState,
 
-    /// Whether to remember the last state of each cell and guess it first.
+    /// Whether to guess each cell's last assigned state before `new_state`.
     ///
-    /// When this is `true`, each cell remembers the last state it was set to
-    /// (by guessing, deduction, or from the configuration), and the next time
-    /// the cell is guessed, the remembered state is tried first.
-    ///
-    /// This is an experimental heuristic inspired by the phase saving
-    /// heuristic of SAT solvers; it does not always help. Whether it helps
-    /// depends on the rule and the [`new_state`](Config::new_state) strategy:
-    /// on the default rule `R3,C2,S2,B3,N+` it gives a small speedup (about
-    /// 5%) with the default dead strategy and a larger one (about 2x) with
-    /// the random strategy, but it can also slow the search down for other
-    /// rules and strategies. The default is `false`.
+    /// Guesses, deductions, and known cells update the saved phase; lookahead
+    /// probes do not. This SAT-inspired polarity heuristic is available for
+    /// all supported rules. The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub phase_saving: bool,
 
-    /// Whether to probe the states of an unknown cell before guessing it.
+    /// Whether to probe both states before guessing a two-state cell.
     ///
-    /// When this is `true`, before guessing the state of an unknown cell,
-    /// both possible states are temporarily set and propagated for a bounded
-    /// number of deductions, and the probe is then rolled back. If a state
-    /// leads to a conflict, the other state is guessed; if both states lead
-    /// to a conflict, the search backtracks; otherwise, the state that led to
-    /// more deductions is guessed first.
-    ///
-    /// This is an experimental heuristic inspired by the lookahead / failed
-    /// literal technique of SAT solvers; it does not always help. It only
-    /// applies to rules with 2 states, and it is rejected for Generations
-    /// rules by [`check`](Config::check). The default is `false`.
+    /// Each probe propagates a bounded number of assignments and is rolled
+    /// back. A conflicting polarity is avoided; otherwise the polarity with
+    /// more deductions is tried first. Lookahead changes polarity, not the
+    /// branching cell, and is rejected for Generations rules. The default is
+    /// `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub lookahead: bool,
 
-    /// Whether to run bounded joint checks on pairs of neighboring descriptors.
+    /// Whether to jointly check overlapping descriptor pairs at fixed points.
     ///
-    /// When ordinary propagation reaches a fixed point, a pair of overlapping
-    /// descriptors is checked together. The search enumerates the assignments
-    /// of the unknown cells in the union of the two scopes, projects the joint
-    /// solutions back onto those cells, and commits a cell that has only one
-    /// supported state. If the two descriptors have no joint solution at all,
-    /// the check reports a conflict.
-    ///
-    /// This is stronger than checking each descriptor separately, but it is
-    /// deliberately local: only a small number of pairs near the next branch
-    /// cell are checked, and a pair with too many unknown cells is skipped.
-    /// It also does not persist any learned state. The check is exact when it
-    /// runs; skipping only loses pruning, never correctness.
-    ///
-    /// This is an experimental technique inspired by stronger consistency
-    /// algorithms for constraint satisfaction. It only applies to rules with 2
-    /// states in the current implementation. The default is `false`.
+    /// The bounded exact enumeration can find a shared conflict or force a
+    /// cell that neither descriptor forces alone. Large or weakly overlapping
+    /// pairs are skipped, which loses pruning but not correctness. Only
+    /// two-state rules are supported. The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub pair_consistency: bool,
 
-    /// Whether to enable the CDCL-style conflict analysis with
-    /// non-chronological backtracking.
+    /// Whether to resume analyzed local conflicts by non-chronological backjumping.
     ///
-    /// When this is `true`, each deduction remembers the cells it was deduced
-    /// from, and when a conflict is found, the search analyzes it and jumps to
-    /// the decision that caused it. The learned clause is remembered only as
-    /// long as it is valid on the current trail, unless the persistent
-    /// database of [`nogood`](Config::nogood) is enabled as well.
-    ///
-    /// This is an experimental feature inspired by the CDCL conflict analysis
-    /// of SAT solvers; it does not always help and is usually slower than the
-    /// default chronological backtracking, because without a persistent
-    /// nogood database the analysis re-explores closed branches. It only
-    /// applies to rules with 2 states. The default is `false`.
+    /// The shared 1-UIP-style analysis is also enabled by [`nogood`](Self::nogood),
+    /// but this option alone controls backjumping. Learned clauses persist only
+    /// when the nogood database is enabled. Only two-state rules are supported.
+    /// The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub backjump: bool,
 
-    /// Whether to enable the persistent nogood database.
+    /// Whether to persist and propagate learned forbidden assignments.
     ///
-    /// When this is `true`, the conflict analysis machinery — which this
-    /// option enables implicitly — records its learned clauses in a database
-    /// of forbidden patterns. During propagation, the database can force an
-    /// unknown cell away from the state that would complete a forbidden
-    /// pattern. When chronological backtracking retries the opposite state of
-    /// a two-state guess, the database also checks whether that state would
-    /// complete a stored pattern and skips it if so.
-    ///
-    /// The search resumes chronologically unless
-    /// [`backjump`](Config::backjump) is enabled as well: with only this
-    /// option, the analyzed nogood is learned but the conflict is handled by
-    /// the ordinary chronological backtracking. This isolates the value of the
-    /// learned patterns from the non-chronological resumption policy.
-    ///
-    /// The nogoods are stored by absolute cell indices, so they are only
-    /// reused within one world: they are dropped when the world is saved and
-    /// reloaded or rebuilt by
-    /// [`increase_world_size`](crate::World::increase_world_size). A later
-    /// version may store them in coordinates relative to the anchor cell, so
-    /// that they can be translated between positions and world sizes.
-    ///
-    /// Like backjumping, this only applies to rules with 2 states. The
-    /// default is `false`.
+    /// This enables conflict analysis without implying [`backjump`](Self::backjump).
+    /// Entries use absolute cell indices and are valid only in the current
+    /// world; save/load and world growth discard them. Only two-state rules
+    /// are supported. The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub nogood: bool,
 
-    /// The maximal number of learned nogoods kept by the database.
+    /// The maximum number of learned nogoods kept by the database.
     ///
-    /// When this is [`None`], the capacity is chosen from the size of the
-    /// search world: `max(2048, 4 * cells)`, where `cells` is the number of
-    /// cells in the world including the padding ring. A larger database
-    /// remembers learned patterns for longer, which can reduce the number of
-    /// search steps on large worlds a lot, at the cost of more work per
-    /// assignment. Setting a value overrides the automatic choice; the
-    /// database is reduced to half of its capacity whenever the capacity is
-    /// reached, so the live database holds between half and all of it.
-    ///
-    /// This only applies when [`nogood`](Config::nogood) is enabled. The
-    /// default is `None`.
+    /// [`None`] chooses `max(2048, 4 * cells)`, including padding cells. At
+    /// capacity, the worst half is evicted. Larger databases retain more
+    /// patterns but cost more maintenance per assignment. This setting only
+    /// applies when [`nogood`](Self::nogood) is enabled.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub nogood_capacity: Option<usize>,
 
-    /// Whether to bound the work of the nogood database and conflict
-    /// analysis at run time.
+    /// Whether to suspend conflict analysis and nogoods when their work is too high.
     ///
-    /// When this is `true`, the search measures the machinery work per search
-    /// step: the propagation re-checks after a backjump, the descriptor cells
-    /// scanned by conflict analysis, and the index bucket updates of the
-    /// nogood database. When the work exceeds an internal budget, the
-    /// machinery is suspended — conflicts backtrack chronologically and the
-    /// database neither propagates nor learns — and re-probed after an
-    /// exponentially growing cooldown. This keeps a regime where the
-    /// machinery does not pay off from running much slower than the plain
-    /// search, at the cost of giving up the pruning it would provide.
-    ///
-    /// This enables [`nogood`](Config::nogood) implicitly, but not
-    /// [`backjump`](Config::backjump), and is restricted to 2-state rules
-    /// like it is. The guard is deterministic and is not serialized.
-    /// The default is `false`; without it the machinery always stays active.
+    /// A deterministic operation-count budget disables the machinery until a
+    /// backoff expires, then re-enables it and resynchronizes the database.
+    /// This implies [`nogood`](Self::nogood), but not [`backjump`](Self::backjump),
+    /// and inherits the two-state restriction. The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub nogood_guard: bool,
 
-    /// Whether to choose the next cell to guess by its conflict activity.
+    /// Whether to branch on the most conflict-active cell in a small window.
     ///
-    /// When this is `true`, the search remembers how often each cell took part
-    /// in a conflict. When it has to guess a cell, it looks at a small fixed
-    /// window of the next unknown cells in the search order and guesses the
-    /// cell with the highest activity; ties keep the search order. When no
-    /// cell has any activity yet, the search order is unchanged.
-    ///
-    /// This is an experimental heuristic inspired by the VSIDS branching
-    /// heuristic of SAT solvers. It only changes the branching order, so it
-    /// does not change the set of solutions. Unlike the other experimental
-    /// options, it also applies to Generations rules. The default is `false`.
+    /// This VSIDS-inspired heuristic changes only the branching order; ties
+    /// preserve the ordinary search chain. It is also available for
+    /// Generations rules. The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub activity: bool,
 
-    /// Whether to restart the search periodically.
+    /// Whether to perform Luby-scheduled restarts over conflicts.
     ///
-    /// A restart pops the current trail back to the known cells without
-    /// reporting a solution, keeps the learned nogoods, the saved phases, and
-    /// the conflict activity, and resumes from the beginning of the search
-    /// order. The restarts follow the Luby sequence, measured in conflicts;
-    /// see [`restart_interval`](Config::restart_interval) for the base
-    /// interval.
-    ///
-    /// This enables [`nogood`](Config::nogood) implicitly: without learned
-    /// clauses a deterministic restart would re-enter the same search path.
-    /// The option is therefore restricted to rules with 2 states, like the
-    /// nogood database.
-    ///
-    /// Restarts are suppressed after the first reported solution unless
-    /// [`reduce_max_population`](Config::reduce_max_population) is enabled,
-    /// because popping the flip carriers of an enumeration would report
-    /// already enumerated solutions again. With `reduce_max_population`, every
-    /// previously reported solution is above the tightened population bound,
-    /// so restarts cannot report duplicates; the first solution may differ
-    /// from a run without restarts, but the enumerated solution set and count
-    /// do not. At most 512 restarts are performed in a search phase; after
-    /// that the search continues chronologically, so `NoSolution` remains
-    /// reachable. The restart schedule is heuristic state and is not
-    /// serialized.
-    ///
-    /// This is an experimental heuristic inspired by the restarts of SAT
-    /// solvers; it does not always help. The default is `false`.
+    /// A restart unwinds to the known cells but keeps learned nogoods, saved
+    /// phases, and activity. This implies [`nogood`](Self::nogood) and its
+    /// two-state restriction. Restarts stop after the first solution unless
+    /// [`reduce_max_population`](Self::reduce_max_population) makes revisiting
+    /// old branches safe, and a finite restart cap preserves completeness.
+    /// The default is `false`.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub restart: bool,
 
     /// The base interval of the Luby restart sequence, measured in conflicts.
     ///
-    /// The search restarts after `unit * luby(1)` conflicts, then after
-    /// another `unit * luby(2)` conflicts, and so on, where `luby` is the Luby
-    /// sequence `1, 1, 2, 1, 1, 2, 4, ...`. A conflict is a failed propagation
-    /// check, a failed lookahead probe, or a failed complete-assignment period
-    /// check. Smaller values restart more often.
-    ///
-    /// This only applies when [`restart`](Config::restart) is enabled. The
-    /// default is [`None`], which uses an internal default interval of 16
-    /// conflicts.
+    /// [`None`] uses 16. This setting only applies when
+    /// [`restart`](Self::restart) is enabled.
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub restart_interval: Option<usize>,
@@ -800,6 +695,23 @@ impl Config {
     #[inline]
     pub(crate) const fn analysis_enabled(&self) -> bool {
         self.backjump || self.nogood
+    }
+
+    /// Whether every experimental search option is disabled.
+    ///
+    /// The search uses this to instantiate a propagation and backtracking path
+    /// without heuristic hooks. Capacity and interval settings do not enable
+    /// their respective features by themselves.
+    #[inline]
+    pub(crate) const fn is_plain(&self) -> bool {
+        !(self.phase_saving
+            || self.lookahead
+            || self.pair_consistency
+            || self.backjump
+            || self.nogood
+            || self.nogood_guard
+            || self.activity
+            || self.restart)
     }
 
     /// Try to parse the rule string, and check whether the rule is supported.

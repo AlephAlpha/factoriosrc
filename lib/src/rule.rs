@@ -426,7 +426,7 @@ impl CheckResult {
 ///
 /// Currently, the size of the neighborhood of a totalistic rule is limited to 24,
 /// and the size of the neighborhood of a non-totalistic rule is limited to
-/// [`INT_MAX_NEIGHBORHOOD_SIZE`].
+/// `INT_MAX_NEIGHBORHOOD_SIZE`.
 #[derive(Clone)]
 pub struct RuleTable {
     /// The size of the neighborhood.
@@ -491,6 +491,12 @@ pub struct RuleTable {
     /// period, otherwise the pattern cannot be embedded in an infinite
     /// periodic universe. This is checked by [`Config::check`](crate::Config::check).
     pub(crate) background_period: u32,
+
+    /// The cell state counted as part of the pattern.
+    ///
+    /// This is dead for a permanently alive background and alive otherwise.
+    /// Precomputing it keeps the assignment hot path independent of B0.
+    pub(crate) pattern_state: CellState,
 }
 
 impl Debug for RuleTable {
@@ -600,6 +606,11 @@ impl RuleTable {
             has_b0,
             has_s_max,
             background_period,
+            pattern_state: if has_b0 && has_s_max {
+                CellState::Dead
+            } else {
+                CellState::Alive
+            },
         })
     }
 
