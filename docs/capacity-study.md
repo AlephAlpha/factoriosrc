@@ -36,11 +36,12 @@ main questions were:
   and the matching JSON fields in the non-TUI output (`tui/src/main.rs`).
   No search logic changed.
 - Measurement: every non-TUI run used `--no-tui --format json --step N`, so
-  each progress interval prints one JSON line with the cumulative
-  `elapsed_secs`, `steps`, every `SearchStats` counter, and every
-  `NogoodStats` counter, including `bucket_updates`, `capped_queries`, and
-  the histograms. Times in the tables are the program's internal
-  `elapsed_secs`, not external wall time.
+  each progress interval printed one JSON line with the cumulative
+  `elapsed_secs`, `steps`, and the then-available `SearchStats` and
+  `NogoodStats` fields, including `bucket_updates`, `capped_queries`, and
+  histograms. These are historical output schemas: the detailed profiling
+  fields have since been removed from the production search. Times in the
+  tables are the program's internal `elapsed_secs`, not external wall time.
 - Stop conditions: first solution (`c1`, `c2`, `c4`, `c5`, the ladder, the
   large cases), the 10th solution (`c6`, `--no-stop` with an early kill), and
   exhaustion (`c7`).
@@ -117,10 +118,11 @@ Two consequences:
 - The eviction policy is active on every nontrivial case, so the capacity
   formula is exercised even by the canonical workloads. The hypothesis that
   the benchmark "never fills the database" is false.
-- `relearned_evicted` and `evicted_unused` show that a large part of the
+- `relearned_evicted` and `evicted_unused` indicate that a large part of the
   churn is speculative: e.g. `c7` re-learned 21k patterns in 653k steps, and
-  `c5` evicted 480k never-used entries. A larger capacity retains more of
-  them, but `capped_queries` shows why that does not translate one-for-one
+  `c5` evicted 480k never-used entries. The former was a hash-based estimate,
+  not an exact comparison of literal sets. A larger capacity retains more
+  entries, but `capped_queries` shows why that does not translate one-for-one
   into pruning: at the largest capacities almost every completion query hits
   the `MAX_QUERY_CANDIDATES = 64` prefix bound (`c7`: 0.9975, `c4`: 0.9947).
   The query cap is a second, independent bound on how much a large database

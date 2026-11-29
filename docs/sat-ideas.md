@@ -1,882 +1,413 @@
 # SAT-Inspired Search in factoriosrc
 
-> **Scope.** This is a concise implementation note, not a general survey of
-> SAT solving. It records the SAT-inspired mechanisms that exist in the
-> repository, their semantic limits, and a small set of possible directions.
-> The code is the source of truth; this document explains it rather than
-> defining it.
+> **Scope.** This note records the experimental search mechanisms, their
+> correctness boundaries, merge recommendations, and one canonical benchmark.
+> It is not a SAT-solver survey. `Config::check()` and the implementation are
+> the source of truth.
 
-`factoriosrc` is not a CNF SAT solver. It searches finite cellular-automaton
-worlds with incremental neighborhood descriptors, symmetry deductions, and a
-fixed search-order chain. SAT terminology is useful for naming some of the
-mechanisms, but a direct CDCL analogy is not valid at every boundary.
+`factoriosrc` searches finite cellular-automaton worlds with incremental
+transition descriptors, symmetry deductions, and chronological backtracking.
+Some experiments borrow ideas from SAT solving, but a descriptor is an n-ary
+constraint, not a CNF clause, and enumeration matters as much as finding one
+solution.
 
-## Status And Options
+## Current Options
 
-The experimental options are disabled by default. They are fields of `Config`
-and are available through the current frontends.
+All experimental options are disabled by default. None is recommended as a
+universal replacement for the plain search.
 
-| Mechanism | Status | Option | Current implementation | Main limit |
-| --- | --- | --- | --- | --- |
-| Descriptor propagation and chronological search | Implemented | default | Checks affected descriptors incrementally, then backtracks through the search chain. | This is local table propagation, not watched-literal BCP. |
-| Phase saving | Implemented | `--phase-saving` | Tries the last real state of a cell before `new_state`. | A polarity heuristic only; it does not select a different cell. |
-| Lookahead | Implemented | `--lookahead` | Probes `Dead` and `Alive` for the next branch candidate and keeps the better polarity. | Two-state rules only; the probe is bounded and does not select a variable. |
-| Conflict analysis and backjumping | Implemented | `--backjump` | Performs 1-UIP-style analysis for selected local conflicts and resumes above the learned conflict level. The analysis machinery is also enabled by `--nogood`. | Two-state rules only; global and some non-local failures backtrack chronologically. |
-| Exact-position nogood learning | Implemented | `--nogood` | Persists analyzed forbidden assignments and propagates them while the current `World` remains alive. With only `--nogood` the search resumes chronologically; `--nogood --backjump` adds the non-chronological resumption. | Two-state rules only; entries use absolute cell indices and cannot be transferred. |
-| Bounded descriptor-pair consistency | Implemented | `--pair-consistency` | At each propagation fixed point, enumerates the unknown cells shared by a small number of neighboring descriptor pairs and commits a jointly forced cell or reports a joint conflict. | Two-state rules only; one pair and at most four unknown cells per fixed point; it is not a global or persistent consistency level. |
-| Chronological nogood learning | Implemented | `--nogood` (without `--backjump`) | Learns analyzed conflicts but resumes with the ordinary chronological backtracking, isolating the value of the learned patterns from the backjump resumption. | Two-state rules only; pays the analysis and database maintenance without the non-chronological resumption. |
-| Machinery cost guard | Implemented | `--nogood-guard` | Enables nogood learning (not backjumping) and suspends the experimental machinery when its measured work is too high. | Opt-in and heuristic; it is not a proof of wall-time improvement. |
-| Conflict activity branching | Implemented | `--activity` | Chooses the most active unknown cell in a window of eight search-chain cells. | Changes branching order only; the window remains deliberately small. |
-| Restarts | Implemented | `--restart` | Performs Luby-scheduled restarts over conflicts. A restart pops the trail to the known cells and resumes from the head of the search order while keeping learned nogoods, saved phases, and activity. | Two-state rules, because restart enables the nogood database; suppressed after the first reported solution unless `reduce_max_population` is enabled. |
-| Relative or cross-world nogoods | Rejected | none | A translation-relative prototype was measured and removed. Cross-world reuse would build on the same relative representation. | Watch-based translated matching was far slower than exact-position nogoods; see [Measured Alternatives](#measured-alternatives-not-kept). |
-| Component caching and a direct CNF encoding | Proposed | none | Not implemented. | These would be separate search strategies, not drop-in replacements. |
+| Option | Mechanism | Important limit |
+| --- | --- | --- |
+| `--phase-saving` | Try a cell's last real assignment before `new_state`. | Changes polarity only. |
+| `--lookahead` | Probe both polarities with bounded propagation, then choose one. | Two-state rules; does not choose a different cell. |
+| `--activity` | Choose the most conflict-active cell in a window of eight chain cells. | Changes local branching order only. |
+| `--backjump` | Resolve selected local conflicts to a 1-UIP and resume non-chronologically. | Two-state rules; without persistent nogoods it often revisits work. |
+| `--nogood` | Learn absolute-position forbidden assignments and propagate them; resume chronologically. | Two-state rules; valid only in the current `World`. |
+| `--nogood --backjump` | Combine persistent learning with non-chronological resumption. | Same restrictions; helps some regimes and hurts others. |
+| `--nogood-guard` | Enable nogoods and suspend analysis when its operation-count budget is exceeded. | Heuristic cost control, not a wall-time guarantee. |
+| `--pair-consistency` | Exactly join a bounded number of overlapping descriptor pairs. | Two-state rules; local and non-persistent. |
+| `--restart` | Perform Luby-scheduled restarts while retaining nogoods, phases, and activity. | Implies `--nogood`; restricted during enumeration. |
+| `--nogood-capacity`, `--restart-interval` | Tune the database and restart schedule. | Do not enable a method by themselves. |
 
-The option implications and rule restrictions are enforced by
-`Config::check()`:
+`nogood_guard` and `restart` imply `nogood`; `backjump` remains independent.
+Lookahead, pair consistency, conflict analysis, nogoods, and restarts reject
+rules with more than two states. Phase saving and activity also work for
+Generations rules.
 
-- `nogood_guard` enables `nogood`; `restart` also enables `nogood`, because a
-  deterministic restart without learned clauses would re-enter the same path;
-  `backjump` stays independent. `--nogood` learns and resumes chronologically,
-  while `--nogood --backjump` is the non-chronological combination, and
-  `--nogood-guard --backjump` is the guarded version of it.
-- `lookahead`, `pair_consistency`, `backjump`, and `nogood` are rejected for
-  rules with more than two states. `restart` is rejected for the same reason,
-  since it enables `nogood`.
-- `phase_saving` and `activity` also apply to Generations rules.
-- `nogood_capacity` changes the database budget; it is not a separate search
-  method. `restart_interval` changes the restart schedule; it is not a
-  separate search method either.
-
-Use the following terms consistently:
-
-- **Implemented** means that a code path exists. It does not imply that it is
-  faster than the default search.
-- **Tested** means that repository tests cover the stated behavior for some
-  configurations. It is not an exhaustive proof over all rules and options.
-- **Measured** is reserved for current factoriosrc results recorded in the
-  canonical benchmark table near the end of this document. Archived external
-  comparisons are labeled separately and are not current measurements.
-- **Proposed** means that no current search mode implements the idea.
-- **Rejected** means that a prototype was implemented and measured, then
-  removed; it is not current behavior.
+**Status terms.** *Implemented* means a code path exists, not that it is
+faster. *Measured* refers only to the canonical table below. *Rejected* means
+a prototype was measured and removed. Older capacity measurements and the LLS
+comparison are historical material, not current benchmark results.
 
 ## Search Model
 
-### World And Cells
+`World` owns a finite `(x, y, t)` cell graph, including padding and cells fixed
+by the background, symmetry, or known-cell constraints. Coordinates outside
+`0..period` are canonicalized through the configured transformation and
+translation. `RuleTable::implies()` checks a cell, its successor, and its
+neighborhood through a precomputed descriptor table.
 
-`World` represents a finite `(x, y, t)` search box and a periodic cycle of
-`period` generations. The configured box contains the cells that the search may
-branch on. The allocated cell graph also contains a neighborhood-radius padding
-ring and cells fixed by the background, symmetry, or known-cell constraints.
+A search step performs the following work:
 
-`World::canonicalize_coord()` maps generations outside `0..period` back into
-the cycle while applying the configured transformation and translation. A
-successor or predecessor can therefore point to another generation or to a
-cell outside the searchable box. Outside cells are treated as known background
-states.
+1. `set_cell()` updates descriptors, the trail, front and population counters,
+   and any enabled heuristic state.
+2. `check_stack()` propagates from the unchecked trail suffix. `check_affected()`
+   checks global constraints, symmetry, pending nogoods, and affected
+   descriptors.
+3. At a fixed point, pair consistency may run before `guess()` chooses the next
+   branch. Activity can alter the cell; lookahead and phase saving can alter
+   its polarity.
+4. A conflict either enters 1-UIP analysis or uses chronological backtracking.
+   With `--nogood` alone, analysis learns a nogood but still resumes
+   chronologically.
+5. Restarts may unwind to the known cells while retaining learned and heuristic
+   state.
+6. A complete assignment must pass `check_period()`. A later `search()` call
+   resumes enumeration, optionally with a tighter population bound.
 
-Each `LifeCell` contains, directly or indirectly:
+The closest SAT analogies are useful but limited: descriptor checks resemble
+unit propagation, the search chain resembles DPLL branching, `TrailMeta` and
+`Antecedent` form an implication graph, and `NogoodDb` is a world-local learned
+clause database. None of these turns the search into CDCL over Boolean CNF.
 
-- an optional state;
-- a descriptor for its current state, successor state, and neighborhood;
-- predecessor and successor pointers;
-- symmetry-equivalent cells; and
-- a `next` pointer forming the branching chain.
+### Plain Hot Path
 
-`RuleTable::implies()` uses a precomputed table. For totalistic rules the
-descriptor stores neighbor counts; for non-totalistic rules it stores the
-known and unknown arrangement of neighbors. The table can report a conflict,
-deduce a successor or current state, or force neighbors.
+`Config::is_plain()` is true only when every experimental search option is off.
+The search then uses `step_impl::<true>()`, with const-generic propagation,
+assignment, guessing, and backtracking paths that remove experimental hooks at
+compile time. Experimental and plain searches share the same source rather
+than maintaining two algorithms.
 
-### One Search Step
+Detailed profiling counters were removed from inner loops. The remaining
+`SearchStats` and `NogoodStats` fields either drive restarts, the guard, or
+eviction, or provide a few lightweight sanity checks. This restored the plain
+search to the performance level of `main` in the deterministic comparisons
+recorded below; no experiment had to be deleted for that reason.
 
-The main loop is `World::search()` and its internal `step()`:
+## Correctness Boundaries
 
-1. `set_cell()` applies an assignment and updates descriptors, successor
-   caches, front and population counters, the trail, and any enabled heuristic
-   state. Symmetry deductions are made when the propagation queue is checked.
-2. `check_stack()` treats the unchecked suffix of the trail as a propagation
-   queue. `check_affected()` checks pending nogoods, global constraints,
-   symmetry, and the descriptors of the changed cell, its predecessor, and its
-   neighbors.
-3. Generations rules use a separate check because dying states advance
-   deterministically and are only equivalent to dead in the underlying
-   two-state neighborhood rule.
-4. When propagation reaches a fixed point, `pair_consistency` may perform one
-   bounded joint check on descriptors near the next branch cell. A joint
-   deduction is committed and the search returns to propagation; otherwise
-   `guess()` chooses the next unknown cell. The default cell is the head of the
-   `next` chain; `activity` may choose another cell in its small window.
-   `lookahead`, when enabled, chooses the polarity before the real assignment.
-5. A local conflict is analyzed when `backjump` or `nogood` is active and the
-   machinery is not suspended. The resumption policy is selected by
-   `backjump`: it either backjumps above the learned conflict level or calls
-   the ordinary `backtrack()`, which removes assignments until another state
-   can be tried.
-6. While the search is still running, a due restart pops every search
-   assignment back to the known cells and resumes at the head of the search
-   order. Learned nogoods, saved phases, and activity are kept; see
-   [Restarts](#restarts).
-7. When all searchable cells are assigned, `check_period()` applies the current
-   smaller-period divisor check. If it passes, `World::search()` reports
-   `Solved`; otherwise the assignment is backtracked. A later call continues
-   enumeration.
+### N-ary and global constraints
 
-### SAT And Constraint-Programming Analogies
+A learned nogood is sound only for the assignments and assumptions from which
+it was derived. Descriptor-pair conclusions are exact when enumerated, but
+skipping a pair loses pruning rather than proving anything. `front_count` and
+`below_max` are global constraints and produce `Confl::Global`; they do not
+enter conflict analysis. The period check likewise remains a complete
+assignment check. The front invariant is documented in
+[`docs/front.md`](front.md).
 
-| factoriosrc mechanism | Closest analogy | Difference that matters |
+### Background, padding, and B0
+
+Without `B0`, the background is dead. A `B0` rule without maximum survival has
+a periodic background; with both `B0` and maximum survival it is permanently
+alive. The searched period must be compatible with the background period. For
+`B0`, “empty” means equal to the background, and with a permanently alive
+background the population counts dead cells.
+
+Padding, diagonal boundaries, known cells, and background phases can all affect
+a deduction. Consequently nogoods use absolute cell indices and are discarded
+on save/load reconstruction and world growth. They are not normalized by
+translation, symmetry, generation rotation, rule, or world size.
+
+### Generations rules
+
+Dying states advance deterministically and count as dead only in the underlying
+two-state neighborhood relation. A binary deduction is therefore not
+automatically valid for every dying state. Lookahead, conflict analysis,
+nogoods, pair consistency, and restarts are rejected instead of approximated.
+
+### Enumeration and persistence
+
+The search normally enumerates solutions, not just one satisfying assignment.
+A chronological flip carrier marks an exhausted first branch. Backjumping must
+not pop such a carrier or restore its exhausted value, or it can report old
+solutions again. Analysis therefore clamps its target and falls back to
+chronological backtracking when necessary. This is a correctness requirement,
+not a heuristic.
+
+Serialization preserves the ordinary configuration, visible trail, RNG, and
+reported-solution count. It does not preserve antecedents, nogoods, activity,
+guard state, restart schedules, or phases of already unset cells. Loading can
+change the heuristic path but must not change the intended solution set.
+
+## Mechanisms
+
+### Branching heuristics
+
+- **Phase saving** remembers the last non-probe state of each cell. Unsetting
+  does not clear it; lookahead probes run before it is consulted.
+- **Lookahead** tries `Dead` and `Alive`, propagating at most 256 newly set
+  cells per probe. A conflicting polarity is rejected; otherwise the polarity
+  with more deductions wins, with ties choosing `Dead`.
+- **Activity** bumps cells participating in conflicts and decays over time.
+  Only the first eight unknown chain cells are considered, and ties preserve
+  chain order. The cursor remains at the earliest unknown cell.
+
+### Conflict analysis and backjumping
+
+Analysis is enabled by `backjump` or `nogood`. `Reason` stays small; parallel
+`TrailMeta` entries store levels, decision and flip markers, and optional
+antecedents. Descriptor antecedents are reconstructed from the source and
+include only cells earlier on the trail. Clause antecedents live in a compacted
+world-local arena and become stale when their recorded trail positions change.
+
+For rule, symmetry, pair, and nogood conflicts, `World::analyze()` resolves
+current-level literals to a 1-UIP when possible. With `--backjump`, it pops to
+the highest remaining clause level, subject to the flip-carrier guard, and
+assigns the opposite 1-UIP state with a clause reason. With `--nogood` alone,
+it learns the nogood and calls ordinary `backtrack()`. Global conflicts,
+failed lookahead, failed period checks, stale reasons, and unusable analyses
+also fall back chronologically.
+
+### Exact-position nogoods
+
+A nogood is a sorted list of `(absolute cell index, state)` literals that must
+not all hold simultaneously. The literal index supports incremental unmatched
+literal counters:
+
+- one unmatched literal whose cell is unknown forces the opposite state with a
+  clause antecedent;
+- a full match is revalidated and reported as `Confl::Nogood`;
+- a completion query can skip a blocked chronological flip.
+
+Lookahead probes do not update these counters. A suspended database is
+resynchronized before reuse.
+
+The automatic capacity is `max(2048, 4 * world_size)`, including padding.
+Learned entries are limited to 96 literals. Completion queries visit at most
+512 index entries and evaluate at most 64 candidates. At capacity, the worse
+half is evicted by `(last-used reduction epoch, use count, id)`. These bounds
+can lose pruning but cannot change the solution set. Capacity is also a
+maintenance budget: every real assignment walks its literal bucket.
+
+`--nogood-guard` monitors
+`queued_cells + analysis_scanned + bucket_updates`. Exceeding its deterministic
+budget suspends analysis and database maintenance; an exponential cooldown
+controls reactivation. It does not prove that wall time will improve.
+
+### Bounded descriptor-pair consistency
+
+At a propagation fixed point, pair consistency examines descriptors near the
+earliest unknown chain cell. It considers at most four same-generation peers
+and performs at most one joint enumeration. A pair must share at least two
+unknown cells and have at most four unknown cells in its union, so enumeration
+has at most 16 assignments.
+
+The checker works on descriptor copies and deduplicates cells and successor
+aliases by pointer identity. It accumulates projected support for each unknown
+cell: no joint solution is `Confl::RulePair`, a single supported state becomes
+one deduction, and complete two-state support allows an exact early exit. Only
+one deduction is committed before returning to ordinary propagation. Pair
+deductions use an explicit clause antecedent when analysis is enabled.
+
+This is not global path consistency: skipped pairs and larger networks are
+outside its scope, and pair facts are not persisted. Generations rules would
+require multi-valued domains rather than the current binary support sets.
+
+### Restarts
+
+Restarts use the Luby sequence with a default base interval of 16 conflicts.
+They unwind search assignments to the known cells but retain nogoods, phases,
+activity, and the RNG. At most 512 restarts occur per population-bound phase;
+the final non-restarting segment preserves completeness.
+
+Before the first reported solution, revisiting exhausted branches is safe but
+may repeat work. After a solution, restarts stop unless
+`reduce_max_population` is active. In that mode every old solution exceeds the
+new bound, so revisiting cannot duplicate it. Tightening the bound starts a new
+restart schedule. Restarts are deferred while the guard has suspended nogoods.
+
+## Merge Recommendations
+
+**Do not merge the whole experiment matrix as equally endorsed features.** A
+reasonable long-term split is:
+
+| Mechanism | Recommendation | Reason |
 | --- | --- | --- |
-| Descriptor checks and the trail queue | Unit propagation | One descriptor is an n-ary transition constraint, not a CNF clause. |
-| `next`-chain branching | DPLL branching | The order is spatial and is also tied to the front optimization. |
-| `Reason`, `TrailMeta`, and `Antecedent` | Trail and implication graph | Detailed antecedents exist only when the conflict analysis machinery is enabled (`backjump` or `nogood`). |
-| `World::analyze()` | 1-UIP conflict analysis | Reasons are reconstructed from mutable descriptors and can become stale. |
-| `NogoodDb` | Learned-clause database | Entries are absolute, world-local forbidden assignments. |
-| `--pair-consistency` | Bounded pairwise constraint consistency | Two n-ary descriptor constraints are joined exactly; there is no global closure or persistent learned relation. |
-| `activity` | VSIDS-style branching | Only a fixed local window is reordered; it is not a full SAT variable heuristic. |
-| `World::restart` and the Luby schedule | CDCL restarts | A restart keeps local search state (phases, activity, nogoods) rather than only a clause database, and it is suppressed in enumeration after the first reported solution. |
-
-## Semantic Boundaries
-
-SAT-inspired changes must preserve the following constraints. The supported rule
-families are defined by `Config::parse_rule()`; currently the app accepts at
-most 255 states, totalistic neighborhoods of size at most 24, and
-non-totalistic neighborhoods of size at most 8. The complete family and
-geometry description is kept in [`docs/front.md`](front.md) and
-`AGENTS.md`, not duplicated here.
-
-### Local Constraints Are N-ary
-
-A transition relates a cell, its successor, and a neighborhood that can contain
-many cells. A conflict is therefore closer to a hypergraph constraint than to a
-Boolean clause. A learned nogood is sound only for the exact assignments and
-assumptions used by the current analysis. The descriptor-pair check joins two
-such n-ary constraints exactly, but it does not close the whole network, and
-its conclusions are recomputed from the current world instead of being stored
-as clauses.
-
-### Global And Complete-Assignment Constraints
-
-`front_count` rejects an empty non-trivial front, and `below_max` rejects a
-population bound that no generation can satisfy. Both are maintained
-incrementally but are reported as `Confl::Global`; they do not enter conflict
-analysis. The front proof depends on translation and reflection invariants and
-is documented in [`docs/front.md`](front.md).
-
-The period test is performed only after a complete assignment. It is also not a
-local descriptor conflict. A future learning scheme must handle these
-constraints separately instead of treating every failure as an ordinary clause.
-
-### Background, Padding, And B0
-
-For a rule without `B0`, the background is dead. For a `B0` rule without the
-maximum survival condition, the background cycles through all rule states; its
-period is the number of states. For a rule with both `B0` and `S-max`, the
-background is permanently alive. `Config::check()` requires the searched period
-to be a multiple of the background period.
-
-For `B0`, "empty" means equal to the background state at that generation, not
-necessarily dead. In the `B0` plus `S-max` case, the population counters count
-dead cells because they are the deviations from the alive background.
-
-Padding cells, diagonal-width boundaries, known cells, and the background are
-part of the current world semantics. A deduction near one of these boundaries
-is not automatically valid at another coordinate, in a different-sized world,
-or at another background phase. This is the main reason the current nogood
-database does not normalize entries by translation or symmetry.
-
-### Generations Rules
-
-A Generations rule has `Dead`, `Alive`, and one or more dying states. A dying
-state advances deterministically. The neighborhood descriptor treats dying
-states as dead for the underlying two-state rule, but the full deduction logic
-must still respect the exact current and successor states. This creates an
-intentional asymmetry: a deduction that is valid for `Alive` or `Dead` is not
-automatically valid for every dying state.
-
-For this reason, lookahead, conflict analysis, and nogood learning are rejected
-for Generations rules rather than silently approximated. Phase saving and
-activity only change branching and remain available.
-
-### Enumeration And Persistence
-
-The normal use case is enumeration, not merely finding one satisfying
-assignment. After a solution, the next call to `search()` resumes the same
-search and may lower `max_population` when `reduce_max_population` is enabled.
-Generation rotations and other equivalent encodings may still be reported as
-separate solutions when the configuration permits them. Restarts do not change
-this contract: they are suppressed after the first reported solution unless
-`reduce_max_population` is enabled. See [Restarts](#restarts).
-
-The serialized `World` stores the ordinary configuration, stack, visible search
-state, and random generator. It does not store `TrailMeta`, the nogood database,
-activity values, guard state, or the original antecedent graph. Phases of cells
-that had already been unset are also lost. Loading therefore may change the
-heuristic path and learned information, but not the intended search semantics.
-`increase_world_size()` rebuilds the world and loses the current search state as
-well as all learned nogoods.
-
-## Conflict Analysis And Backjumping
-
-Backjumping is the first CDCL-inspired experiment. The conflict analysis
-machinery it shares with nogood learning is enabled by `Config::backjump` or
-`Config::nogood`, and is limited to two-state rules. The non-chronological
-resumption itself is selected by `Config::backjump` alone; with only
-`Config::nogood`, the analyzed conflicts are learned into the database but
-resumed chronologically.
-
-### Trail Metadata
-
-`Reason` remains a small state-setting category: `Known`, `Deduced`, `Guessed`,
-or `TryAnother`. When the conflict analysis machinery is enabled, `World` keeps
-a parallel `TrailMeta` entry containing:
-
-- the decision level;
-- whether the entry is the level's decision carrier;
-- whether the carrier is a chronological flip; and
-- an optional `Antecedent`.
-
-The antecedent is one of:
-
-- `Descriptor(source)`, for a rule-table deduction;
-- `Symmetry(source)`, for a symmetry deduction; or
-- `Clause { start, len }`, for a deduction made by a learned clause.
-
-The literals of a clause antecedent live in a world-local reason arena that the
-live trail owns, not inline in the trail entry, so recording a firing or a
-learned unit does not allocate. The arena is compacted from the live trail
-entries when it has accumulated too much garbage.
-
-Descriptor antecedents are reconstructed when needed from the source descriptor.
-Only cells that were earlier on the trail than the deduction are included. This
-position filter is necessary because a later assignment may have changed the
-descriptor and cannot be retroactively treated as a cause.
-
-### Analysis And Resumption
-
-For `Confl::Rule`, `Confl::Symmetry`, or an active `Confl::Nogood`,
-`World::analyze()`:
-
-1. Seeds the conflict with the literals that directly participate in it.
-2. Resolves current-level literals through their antecedents until one
-   current-level literal remains, the 1-UIP.
-3. Falls back to chronological backtracking if no usable 1-UIP exists or a
-   learned-clause reason is stale.
-4. Pops to the highest decision level of the remaining literals, while
-   rechecking descriptors affected by the popped cells.
-5. Reassigns the 1-UIP cell to the opposite state with a temporary clause
-   antecedent.
-
-Steps 4 and 5 are the non-chronological resumption of `Config::backjump`. With
-`--nogood` alone, the analysis still resolves to the 1-UIP (steps 1-2) but
-skips the resumption of steps 4-5: the learned nogood is recorded in the
-persistent database, and the ordinary chronological backtracking resumes the
-search; the temporary clause reason of step 5 is not created.
-
-The temporary clause exists on the current trail. It becomes persistent only
-when `nogood` is enabled. Global conflicts, a failed two-state lookahead, and a
-failed complete-assignment period check use chronological backtracking.
-
-### Enumeration Guard
-
-Chronological backtracking uses a flip carrier to mark that the first branch of
-a decision has been exhausted. Popping that carrier or restoring its first
-state would re-enter already enumerated solutions. Analysis therefore clamps
-its target above the deepest flip carrier. If the 1-UIP or target reaches that
-carrier, it learns the conflict when possible and then falls back to
-chronological backtracking. This protocol is part of correctness, not merely a
-performance heuristic.
-
-Backjumping without a persistent database can revisit similar conflicts after
-backtracking. It is therefore kept opt-in; the existence of conflict analysis
-does not imply a speedup.
-
-## Exact-Position Nogood Learning
-
-`--nogood` stores the forbidden assignments produced by conflict analysis, and
-enables the analysis machinery itself. It does not enable backjumping: the
-search resumes chronologically unless `--backjump` is set as well. The
-chronological mode is the direct test of the learned patterns, separated from
-the re-check and resumption costs of the backjump.
-
-### Representation And Lifetime
-
-A nogood is a sorted list of `(absolute cell index, state)` literals. All listed
-assignments must not hold simultaneously in any solution. The learned entry
-contains the rejected state of the 1-UIP and the states of the other learned
-clause literals.
-
-The database indexes entries by their literals and rejects verbatim duplicates.
-It is valid only inside the current `World`: it is cleared by world creation,
-save/load reconstruction, and `increase_world_size()`. It is not normalized by
-translation, generation rotation, symmetry, rule, or world size.
-
-### Propagation
-
-For every real set or unset, `NogoodDb` maintains the number of literals that do
-not currently match. The index makes this incremental update possible.
-
-- When one unknown literal remains, the database forces that cell away from its
-  recorded state. The assignment receives an `Antecedent::Clause`.
-- When all literals match, `check_affected()` reports `Confl::Nogood` after
-  revalidating the match.
-- When chronological backtracking tries the opposite state of a two-state
-  guess, an indexed completion query can skip a branch that would immediately
-  complete a nogood. The query reads the unmatched-literal counter of each
-  candidate and evaluates only the entries that are at most one literal short
-  of a match, so the candidate cap bounds the entries actually examined
-  instead of the whole bucket.
-- Lookahead probes do not update the database counters; their assignments and
-  rollback are temporary.
-
-The propagation path is important: a nogood can be completed by deductions, not
-only by a final guess. A stale clause reason is ignored by conflict analysis and
-causes a chronological fallback.
-
-### Measured Alternatives (Not Kept)
-
-A standard two-watched-literal variant of the database was implemented and
-measured with the release-build protocol of
-[`docs/capacity-study.md`](capacity-study.md). It cut the per-assignment
-maintenance sharply (on the `c1` row, from about `1.5e9` index bucket updates
-to about `6.5e7` watch visits), but two-watched-literal propagation does not
-re-propagate every unit after backtracking the way the per-literal counters do.
-The step counts rose from 442k to 855k on `c1`, from 2.06M to 3.72M on `c5`,
-and from 653k to 776k on `c7`, and the wall time rose on all three, so the
-counter scheme was kept.
-
-A recursive clause-minimization pass shortened the learned clauses by only
-about 6% (the average length fell from 33.0 to 31.2 on `c1`) while the analysis
-cost grew about fivefold: `analysis_scanned` rose from 27.5M to 150M on `c1`
-and from 497M to 2.35B on `c1 --backjump`. The wall time rose 15-21% on `c1`,
-`c5`, and `c7`, so the pass was not kept.
-
-Ranking the eviction by LBD as a tie-break after recency and uses was also not
-kept: repeated release runs were consistently slower (about +3.2% on `c1`,
-+1.1% on `c7`, and +1.2% on `c5`), even where it lowered the step count
-slightly. None of these variants is in the repository.
-
-Translated, translation-relative nogoods were prototyped behind a temporary
-`--relative-nogood` flag and removed. The prototype canonicalized each clause
-by the offsets from its lexicographically smallest `(generation, y, x)` cell
-and created placements lazily from two watched literals. It kept a clause only
-when its analysis used no level-0 cell or symmetry deduction and the
-transformation was the identity. Differential tests on small worlds matched the
-plain solution set. In an ad-hoc release run of `B3/S23 20 20 2 -n r --seed 1`
-(first solution), `--nogood` took 0.28 s and 202,471 steps, while the relative
-mode took 32.3 s and 410,916 steps and created and evicted about 41.5M
-placements. On `B2n3/S23-q 30 9 4 -x 1 -n a` it exceeded 180 s (canonical
-`--nogood`: 8.49 s), and on `B3/S23 7 7 2 -n a --no-stop` it exceeded 60 s
-(3.06 s). Watch discovery creates too many speculative placements, so a
-fundamentally cheaper indexing scheme would be needed; the mode is not kept,
-and cross-world nogoods are not pursued because they depend on the same
-relative representation.
-
-### Capacity And Eviction
-
-The current implementation uses these limits:
-
-| Item | Current behavior |
-| --- | --- |
-| Automatic capacity | `max(2048, 4 * world_size)`, including the padding ring. |
-| Explicit capacity | `Config::nogood_capacity` overrides the automatic value. |
-| Learned-entry length | Entries longer than 96 literals are rejected. |
-| Completion-query work | At most 512 index entries are visited, and at most 64 of the filtered candidates are evaluated. |
-| Reduction | When the capacity is reached, the worst half is evicted. |
-| Ranking | Older last-use epoch first, then fewer uses, then older entry id. |
-| LBD | Recorded for diagnostics, but not used for propagation or eviction. |
-
-The capacity and query bounds may reduce pruning, but they must not change the
-solution set. The capacity is also a maintenance budget: every real assignment
-walks the relevant index bucket, so an unnecessarily large database can cost
-more time even when it lowers the search-step count. A capacity sweep over the
-canonical workloads, a size ladder, and the larger cases is recorded in
-[`docs/capacity-study.md`](capacity-study.md).
-
-`World::search_stats()`, `World::nogood_stats()`, `World::nogood_top()`, and
-`World::search_steps()` expose diagnostic counters. Non-TUI JSON output includes
-these counters when requested; they do not affect the search.
-
-### Cost Guard
-
-`--nogood-guard` enables the database (not backjumping), then monitors a proxy
-for the experimental machinery's work:
-
-`queued_cells + analysis_scanned + bucket_updates`.
-
-Here `queued_cells` includes propagation work after backjumps, while
-`analysis_scanned` and `bucket_updates` measure the two other machinery paths.
-Without backjumping, the same budget bounds the chronological learning
-instead.
-
-Every 1024 search steps, the guard compares this work with a budget of 512
-operations per step. If the budget is exceeded, it disables conflict analysis
-and nogood maintenance, so the search falls back to chronological backtracking.
-After a cooldown that grows with repeated suspensions, it re-enables the
-machinery and rebuilds the database counters. The current base cooldown is
-`2^18` steps and the backoff exponent is capped at 6.
-
-The guard is deterministic, depends on operation counters rather than wall time,
-and is not serialized. It is disabled unless `nogood_guard` is explicitly set.
-
-## Bounded Descriptor-Pair Consistency
-
-`--pair-consistency` implements a small, exact consistency check over two
-neighborhood descriptors. It attacks a gap left by ordinary propagation: after
-the per-descriptor implications reach a fixed point, two constraints can still
-have no joint completion, or can jointly force a cell that neither constraint
-forces alone. The implementation lives in `lib/src/consistency.rs`, with the
-search scheduling in `lib/src/search.rs` and the hypothetical neighbor update
-in `lib/src/rule.rs`.
-
-### Scope And Trigger
-
-The check runs only after `check_stack()` reaches a fixed point and before the
-next `guess()`. It starts from the descriptors around the earliest unknown cell
-of the search chain, scans at most four same-generation neighbor descriptors,
-and performs at most one complete joint enumeration per fixed point. Temporal
-predecessor and successor descriptors are not candidates: in the current model
-they normally share only the source cell and can never satisfy the shared-cell
-requirement below. A cheap scope count skips the whole step when the source
-descriptor alone already has more unknown cells than the limit. A pair is
-considered eligible only when:
-
-- the two descriptor scopes share at least two unknown cells; with only one
-  shared unknown, the per-descriptor supports can be combined trivially at a
-  fixed point;
-- the union of their unknown cells contains at most four cells, so the joint
-  enumeration is at most 16 assignments.
-
-A candidate that fails either condition is skipped. Before the full role
-tables are built, the search counts the exact shared and union unknown cells
-for the leading candidate with a cheap scope scan. If that candidate is
-ineligible, the remaining candidates are screened the same way; if it is
-already eligible, the normal order is kept to avoid speculative scans. The
-screen uses the same conditions as the full pair routine, so it only removes
-work that the full check would immediately discard. A skip is only lost
-pruning and never a deduction or a conflict. The result is exact whenever a
-joint enumeration runs.
-
-### Joint Support
-
-For a pair, the checker collects the current cell, successor, and non-null
-neighbors of both sources. Cells and successor aliases are deduplicated by
-identity, so `period == 1` and transformed worlds are handled without a
-coordinate-level assumption. Known cells and the background encoded in the
-descriptors remain fixed. The checker then enumerates every assignment of the
-unknown cells in the union and tests both transition constraints using the same
-two-state rule table as propagation.
-
-The projected support of each unknown cell is accumulated over the joint
-solutions:
-
-- no joint solution means `Confl::RulePair`;
-- a cell with only one supported state is committed as `Reason::Deduced`;
-- otherwise the pair contributes nothing.
-
-The enumeration stops as soon as every unknown cell has both states in some
-joint solution. At that point a solution already exists, so there can be no
-conflict, and no cell can be forced. This early exit is exact and avoids
-finishing the enumeration for the common no-new-fact result.
-
-Only one deduction is committed per step. The next search step returns to the
-ordinary propagation queue before another pair check, so the joint result is
-never mixed with assignments derived from the same local state.
-
-The checker works on descriptor copies and never calls `set_cell()` for a
-hypothetical assignment. It therefore does not need a probe rollback, does not
-touch phase saving or the nogood counters, and cannot leave partial heuristic
-state behind.
-
-### Reasons And Conflict Analysis
-
-A pair deduction needs an antecedent that explains both constraints. When the
-conflict analysis machinery is enabled, the search records an
-`Antecedent::Clause` containing every cell that was known in either descriptor
-at the time of the check, excluding the deduced cell and duplicates. The
-existing stale-reason check and reason-arena compaction apply unchanged.
-
-A pair conflict is a `Confl::RulePair(first, second)`. Conflict analysis seeds
-it with the known literals of both descriptors. The resulting 1-UIP, learned
-nogood, backjump target, and flip-carrier guard are the ordinary ones. The
-learned entry remains an absolute, world-local nogood; there is no
-translation-relative matching.
-
-### Semantic Limits
-
-This is not a global consistency algorithm and not a general path-consistency
-closure. It joins one pair, selected near the current branch, and discards the
-result after the next propagation. It does not combine three or more
-descriptors, and it does not infer a relation that requires a longer time
-window. A pair that is skipped can hide a valid consequence from this check.
-
-Generations rules are rejected by `Config::check()`: their transition relation
-has more than two values, and the current cell representation cannot retain a
-domain with several supported dying states. `--pair-consistency` also does not
-persist assignments or pair facts across save/load or world growth; only the
-option itself, as part of `Config`, is serialized.
-
-The mechanism has a separate work budget rather than a claim of speed. The
-`SearchStats` counters `pair_consistency_checks`,
-`pair_consistency_assignments`, `pair_consistency_deductions`,
-`pair_consistency_conflicts`, and `pair_consistency_skips` expose the number of
-candidate pairs, enumerated assignments, successful deductions, joint
-conflicts, and skipped pairs.
-
-The canonical tables below record both pair-only and pair-learning cells.
-Pair-only is slower than plain on every completed single-flag row where both
-finish. Pair learning is mixed: it improves the backjump combination on
-`B3/S23 64 64 1` and both pair-learning combinations on the 10th-solution row,
-but adds overhead on the harder first-solution rows.
-
-## Restarts
-
-`--restart` enables Luby-scheduled restarts. A restart pops every search
-assignment back to the known cells, resets the decision levels and flip
-carriers, and resumes at the head of the search order. It keeps the learned
-nogood database, the saved phases, the conflict activity, and the random
-generator. The known cells, background, and symmetry deductions stay in place,
-while the front and population counters are restored by the ordinary
-`unset_cell()` path.
-
-The schedule is the Luby sequence `1, 1, 2, 1, 1, 2, 4, ...`, multiplied by a
-base interval measured in conflicts. A conflict is a failed propagation check,
-a failed lookahead probe, or a failed complete-assignment period check. The
-default base interval is 16 conflicts; `--restart-interval` overrides it.
-Restarts stop after 512 restarts in the current search phase, after which the
-search continues chronologically. The final segment is therefore an ordinary
-complete search, so `NoSolution` remains reachable and a restart sequence
-cannot prevent exhaustion. The schedule and the restart counter are heuristic
-state and are not serialized; `reported_solutions` is serialized so that the
-enumeration gating below survives save/load.
-
-`Config::check()` makes `--restart` imply `--nogood`: a deterministic restart
-without learned clauses would re-enter the same path. The option therefore
-inherits the two-state restriction of the nogood database. Restarts are also
-deferred while `--nogood-guard` has suspended the machinery, because a restart
-without active learned clauses has no pruning to make progress.
-
-### Enumeration And Population Bounds
-
-A restart before the first reported solution is safe for enumeration. It may
-discard flip carriers that marked exhausted branches, but those branches
-contain no reported solution, so re-entering them only repeats work. Once a
-solution has been reported, the flip carriers protect the enumeration from
-reporting it again. The implementation therefore stops restarting after the
-first reported solution unless `reduce_max_population` is enabled.
-
-With `reduce_max_population`, each solution lowers the bound to `p - 1`, where
-`p` is the minimum population of that solution. Every previously reported
-solution is strictly above the new bound, so a restart cannot report one of
-them again, and the search under the new bound remains complete. The first
-solution and the sequence of record-low solutions may differ from a run
-without restarts, but the enumerated solution set and count, and the final
-minimum population, are unchanged. Each time the bound is tightened, the Luby
-schedule and the restart budget start over, because the bound defines a new
-search problem.
-
-The canonical benchmark now records restart combinations and one minimization
-case. The results are mixed: pairing restart with phase saving is the strongest
-restart mode on the two hard first-solution rows, while `--nogood` remains the
-best choice for the minimizing case. See the canonical tables below for the
-measured values.
-
-## Branching Heuristics
-
-### Phase Saving
-
-With `phase_saving`, `LifeCell::phase` remembers the last non-probe assignment
-to a cell, whether it came from a guess, deduction, or known configuration.
-Unsetting a cell does not clear the phase. If no phase exists, `new_state` is
-used. A lookahead probe is run before phase saving is consulted and does not
-update the phase.
-
-### Lookahead
-
-For the branch candidate selected by the ordinary chain or by `activity`,
-`probe()` temporarily tries `Dead` and `Alive` separately. Each probe propagates
-up to 256 newly set cells and then rolls back completely. If one polarity
-conflicts, the other is chosen; if both survive, the polarity with more
-deductions is chosen; ties choose `Dead`. If both conflict, ordinary
-backtracking is used.
-
-Lookahead does not choose a different cell and is rejected for Generations
-rules.
-
-### Activity Branching
-
-With `activity`, conflicts bump the cells that participate in them. An analyzed
-conflict bumps the 1-UIP and learned-clause literals and applies the geometric
-bump/decay path. A chronological local conflict bumps its seed cells. The next
-branch is selected from the first eight unknown cells of the search chain; ties
-preserve chain order. The cursor remains at the earliest unknown cell so that a
-later selected branch cannot skip earlier cells.
-
-Activity changes branching order only and is available for Generations rules.
-Its values are heuristic state and are not serialized.
-
-## Possible Directions
-
-These are proposals, not current features. Any implementation should first add
-a differential correctness test and then use the canonical benchmark table.
-Chronological nogood learning was implemented from this list: `--nogood`
-without `--backjump` is the isolated learning mode, and it is measured in the
-canonical benchmark tables below. Restarts were implemented from the same list
-and are described in [Restarts](#restarts); their canonical measurements are
-recorded in the restart and minimization tables below.
-
-1. **Broader consistency beyond one descriptor pair.** The bounded
-   two-descriptor join is now implemented as `--pair-consistency`. Extending it
-   to three or more overlapping descriptors, a network-wide singleton check,
-   or persistent pair facts would require a larger work budget and a more
-   general antecedent representation.
-2. **Learning for Generations.** Possible encodings include learning only in the
-   dead/alive layer or using multi-valued variables. They must preserve dying
-   transitions and `TryAnother` enumeration semantics.
-3. **Database quality policies.** A protected short-clause tier, an LBD-aware
-   ranking, or an online capacity policy may be useful, but the current policy
-   is recency-based and the LBD is diagnostic only.
-4. **Component caching and CNF comparison.** These are separate strategies. A
-   CNF implementation would be an external baseline, not a replacement for
-   descriptor propagation without an encoding and boundary comparison.
-
-## External CNF Baseline: Logic Life Search
-
-[Logic Life Search](https://gitlab.com/OscarCunningham/logic-life-search) (LLS)
-is a useful reference for the alternative approach: encode the search as CNF
-and let a general-purpose SAT solver do the propagation and learning. This
-comparison is kept as an archived external snapshot, not as part of the
-recurring factoriosrc benchmark table. It was not rerun during this rewrite.
-
-The recorded setup used LLS commit `ecf6c24`, Python 3.14.7, kissat 4.0.4,
-`--background vacuum`, single runs, and a 60-second timeout on the same machine
-as the earlier factoriosrc measurements. The factoriosrc values below are old
-reference values and should not be read as the result of the next unified
-benchmark run.
-
-### Encoding Differences
-
-- LLS creates `p + 1` generations and constrains generation `p` to equal a
-  translated generation 0. factoriosrc stores `p` generations and maps the
-  successor of the last generation through `World::canonicalize_coord()`.
-- The two encodings differ at a drifting box boundary. LLS fixes translated
-  phase-0 cells that leave the box to the background; factoriosrc's wraparound
-  constrains the opposite edge of the last generation. Equal-looking boxes are
-  therefore not always the same search problem.
-- LLS has no equivalent of factoriosrc's non-empty-front constraint. In
-  particular, LLS can report the trivial all-dead period-1 pattern where
-  factoriosrc deliberately rejects it.
-- The comparison covers only the overlapping, non-`B0`, two-state cases. Rule
-  support, boundary semantics, symmetry handling, and search controls are not
-  identical.
-
-### Archived Results
-
-The numbers are wall-clock time for the complete command unless noted. The
-factoriosrc result includes the plain chronological search, except for the
-period-1 row where the old experimental range is shown for context.
-
-| Search problem | LLS | factoriosrc | Interpretation |
-| --- | ---: | ---: | --- |
-| `B3/S23` tutorial c/3 ship, 16x6 | 1.14 s | 0.009 s | Both tools found a tutorial solution. |
-| `B3/S23` symmetric c/3 ship, 17x12 | 15.7 s | 0.105 s | Both tools found a solution, but heuristics chose different populations. |
-| `B3/S23` c/4 ship, 26x8 | >60 s; 587 s in a later run | 1.245 s | The compared boxes also differ at the drifting boundary. |
-| `B2n3/S23-q` c/4 ship, 30x9 | >60 s | 4.213 s | The CNF encoding reached about 416,000 clauses. |
-| `B3/S23` period 1, 64x64 | 4.07 s for all-dead | >60 s plain; 0.014-1.854 s with old experimental modes | Not the same task because LLS accepts the trivial pattern. |
-
-The comparison suggests two separate conclusions. First, on the measured
-tutorial and larger first-result cases, the specialized search was much faster:
-its rule tables are precomputed and it avoids regenerating a large CNF for each
-instance. Second, the success of backjumping and nogoods on shallow searches
-does not make the CNF approach irrelevant. It shows that conflict-directed
-search can help; the larger gap is in the encoding, descriptor propagation, and
-front semantics rather than in the general idea of learning from conflicts.
-
-The snapshot has important limits: it consists of single runs, some nominally
-equal boxes are semantically different, the tools support different features,
-and kissat is optimized mainly for difficult unsatisfiable proofs while these
-tests stop at a satisfying first result. Any new claim should use a fresh,
-matched protocol rather than extending this table one row at a time.
-
-## Verification And Maintenance
-
-### Source Map
+| Phase saving | Keep for `main`. | Small implementation, useful on several first-solution and enumeration workloads. |
+| Lookahead | Keep as an opt-in. | Expensive in some searches, but exceptionally effective on shallow large worlds. |
+| Activity | Keep as an opt-in. | Localized branching change; activity plus nogood is the fastest measured minimization mode. |
+| Nogood learning | Keep for `main`. | Strongest general learning experiment, especially for enumeration and minimization. |
+| Backjumping | Keep with nogoods, not as a recommended standalone mode. | The combination is decisive on the large period-1 case; standalone backjumping is usually poor. |
+| Restarts | Keep experimental pending broader evidence. | `--restart --phase-saving` wins on `c5`, but other restart combinations are unstable. |
+| Cost guard | Research-only; a later removal candidate. | It limits some pathological costs but fails badly on others and adds scheduling complexity. |
+| Pair consistency | Research-only; the strongest later removal candidate. | It is the most isolated and unsafe-heavy experiment, with overhead on most hard rows. |
+
+There is **no default-performance reason to delete any experiment now**. The
+const-generic plain path and statistics cleanup address that regression
+independently. Removal decisions should instead be based on maintenance cost,
+public API surface, and reproducible benefits. The canonical benchmark should
+be rerun before actually removing restarts, the guard, or pair consistency.
+
+## Rejected Prototypes
+
+These results are retained only to avoid repeating work; none is current code.
+
+- **Two-watched-literal nogoods:** reduced maintenance but lost re-propagation
+  after backtracking, increased steps and wall time on `c1`, `c5`, and `c7`.
+- **Recursive clause minimization:** shortened clauses by about 6% while
+  increasing analysis cost roughly fivefold and wall time by 15–21%.
+- **LBD-aware eviction:** consistently slower despite slightly fewer steps on
+  some cases. Current production code no longer computes or stores LBD.
+- **Translation-relative and cross-world nogoods:** watch-based placement
+  creation was orders of magnitude slower than exact-position entries. A new
+  attempt would need a fundamentally cheaper representation, not just tuning.
+
+Detailed historical capacity sweeps are archived in
+[`docs/capacity-study.md`](capacity-study.md); their diagnostic fields are not
+part of the current JSON interface.
+
+## Future Ideas
+
+These are proposals, not commitments. Start with a differential correctness
+test and a small benchmark before adding a permanent option.
+
+1. **Automatic per-workload strategy selection.** Use a short deterministic
+   probe to choose among plain, phase saving, activity plus nogood, and restart
+   plus phase saving. The measured wins are complementary; choosing one global
+   flag wastes that diversity. A portfolio frontend is a simpler first step.
+2. **Population-bound-aware learning.** Current nogoods explain rule conflicts,
+   not `Confl::Global`. Derive valid lower bounds or bound-sensitive reasons
+   from population conflicts, with explicit handling of the changing bound in
+   minimization. This targets the case where learning already helps most.
+3. **Component decomposition and caching.** Detect independent spatial or
+   temporal components and cache a component by its boundary signature. This is
+   likely more promising than translated clauses because it avoids placing the
+   same learned pattern everywhere.
+4. **Less redundant descriptor work.** Profile descriptor revisions, then try
+   dirty stamps, better queue ordering, or more compact hot-cell storage. This
+   optimizes the existing engine without changing its search tree and should
+   benefit every option, including plain.
+5. **Parallel root decomposition.** Split enumeration at a shallow set of root
+   assignments and run independent workers. This preserves determinism within
+   each partition and avoids the rejected cross-world nogood representation.
+   A first-solution portfolio is an even simpler variant.
+6. **Multi-valued domains for Generations.** A small state bitset per cell could
+   support multi-valued lookahead and conflict reasons without pretending dying
+   states are binary. This is a substantial redesign and should follow, not
+   precede, simpler propagation work.
+7. **Earlier period and symmetry deductions.** Investigate whether partially
+   assigned generations can safely reject smaller-period divisors or complete a
+   symmetry orbit earlier. Any such rule must preserve generation rotations and
+   enumeration multiplicities.
+8. **Build-level optimization.** Representative PGO, followed by careful BOLT
+   evaluation, may improve all search modes without new semantics. Use separate
+   training workloads so the result is not fitted to one benchmark case.
+
+A direct CNF backend remains an external comparison rather than a drop-in
+replacement. Boundary, front, B0, symmetry, and enumeration semantics would
+need to be specified before its results could be compared fairly.
+
+## Verification and Source Map
 
 | Concern | Source of truth |
 | --- | --- |
-| Supported rules, option implications, and automatic search order | `lib/src/config.rs` |
-| Cell graph, front, global counters, persistence, and public diagnostics | `lib/src/world.rs` |
-| Propagation, branching, probing, restarts, backtracking, and analysis | `lib/src/search.rs` |
-| States, descriptors, and rule-table implications | `lib/src/rule.rs` |
+| Rule support, option implications, automatic order | `lib/src/config.rs` |
+| Cell graph, counters, persistence, public diagnostics | `lib/src/world.rs` |
+| Propagation, branching, backtracking, analysis, restarts | `lib/src/search.rs` |
+| States, descriptors, rule-table implications | `lib/src/rule.rs` |
 | Reasons and antecedents | `lib/src/cell.rs` |
-| Nogood representation, propagation, statistics, and eviction | `lib/src/nogood.rs` |
-| Bounded descriptor-pair scope collection and joint support | `lib/src/consistency.rs` |
-| Front invariant and its proof obligations | [`docs/front.md`](front.md) |
+| Nogood storage, propagation, and eviction | `lib/src/nogood.rs` |
+| Pair scope collection and joint support | `lib/src/consistency.rs` |
+| Front invariant | [`docs/front.md`](front.md) |
 
-When changing one of these implementations:
+For search changes:
 
-- Update the status table and the relevant detailed section together.
-- Compare both the solution set and the number of enumerated solutions with the
-  default search. A set comparison alone can hide duplicate enumeration.
-- Include B0 backgrounds, symmetry and transformation, known cells, population
-  bounds, `reduce_max_population`, save/load, and world growth when the change
-  affects learning or backtracking.
-- For descriptor-pair changes, also compare the joint result with an independent
-  exhaustive oracle over the two scopes, and test pairs with shared current or
-  successor aliases (`period == 1`).
-- For changes to unsafe search internals, run the Miri check required by
-  [`AGENTS.md`](../AGENTS.md).
-- Use paths and symbol names instead of line numbers. Keep this document about
-  current behavior; put implementation history in git rather than in a growing
-  research log.
+- Compare solution **multisets**, not only sets or counts, against plain search.
+- Cover B0, symmetry and transformation, known cells, population bounds,
+  minimization, save/load, world growth, and forced nogood eviction as relevant.
+- For pair changes, include pointer aliases such as `period == 1` and test both
+  exact outcomes and production skip limits.
+- Run `just test`, the wasm check, and the Miri tests required by
+  [`AGENTS.md`](../AGENTS.md) for unsafe internals.
+- Record performance only with a command, commit, build profile, environment,
+  stopping condition, and result. Update the single canonical table in place;
+  do not append date-specific benchmark logs.
 
-Do not describe an experiment as a performance improvement without a reproducible
-command, commit, build profile, environment, stopping condition, and result.
-The canonical factoriosrc benchmark section below is the only recurring
-benchmark table. The LLS section is a separately labeled archived comparison and
-should only be changed after rerunning the complete external protocol.
+## Canonical Benchmark
 
-## Canonical Benchmark Table
+Measured on 2026-11-27 and 2026-11-28 with `cargo build --release` at commit
+`805a973f867d57395a27999e87de6493cc0b08a5`. The three `main` cells use
+`656859df6de927d844c9f3f5b19dd0f4caf4910c` as a pre-experiment baseline.
+The environment was Linux x86-64, an Intel i9-12900KS (24 threads), and 31 GiB
+RAM. These are single runs with up to six concurrent single-threaded
+processes, not repeated or isolated timing medians.
 
-This is the current unified benchmark. It was measured on 2026-11-03 with a
-release build (`cargo build --release`) at commit `ef82ac6` on Linux x86-64
-(24 cores, 31 GiB RAM), with single runs, up to six concurrent single-threaded
-processes, a 600-second per-cell timeout, and the default `new_state` unless
-the case says otherwise. Each cell runs
-`target/release/factoriosrc-tui new --no-tui --format json --step N <case> <options>`;
-the reported time is the program's `elapsed_secs` at the stopping condition.
-`>600 s` means the cell hit the timeout and `N/A` means `Config::check()`
-rejects the option for that rule. Every completed option and combination
-produced the same solution count as the plain search on the two enumeration
-rows: 10 on the 10th-solution row and 9,537 on the exhaustion row. Step counts
-are deterministic for fixed-seed runs and are available in the JSON output.
+Each cell runs
+`target/release/factoriosrc-tui new --no-tui --format json --step 100000 <case> <options>`
+and reports the program's `elapsed_secs` at its stopping condition. The 10th
+solution and exhaustion rows add `--no-stop`. Per-cell timeouts are 120 s by
+default, 30 s for `c2`, 60 s for `c3`, 180 s for `c4`, and 300 s for
+minimization; plain minimization has a 60 s cap, and guarded `c6` has a 30 s
+cap. `> N s` marks a timeout. `N/A` is rejected by `Config::check()`; `—` was
+not selected for this sparse recurring matrix. Omissions avoid repeatedly
+measuring combinations already known to be dominated or very expensive; they
+are not claims about unmeasured cells.
 
-`--nogood` resumes chronologically; `--nogood --backjump` is the
-non-chronological combination, and `--nogood-guard --backjump` adds the cost
-guard to it. `--restart` enables `--nogood` implicitly, so the restart table
-also carries the single flag. The tables are split into single flags, learning
-combinations, branching combinations, restart combinations, and a
-minimization case. The pair rows use the bounded two-descriptor check described
-above; they are not a claim of a speedup over the plain search.
+The 10th-solution cells all reported 10 solutions, and every completed
+exhaustion cell reported 9,537. Completed minimization modes are checked for
+the same record-low population rather than the population in the final
+backtracked `NoSolution` state. Step counts and the remaining compact
+statistics are available in the JSON output.
 
-Fill future reruns in place; do not append a new date-specific table.
+### Core Options
 
-### Single Flags
+| Case | Stop | `main` plain | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood-guard` | `--pair-consistency` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `B3/S23 26 8 4 -y 1 -n a` | First | 1.16 s | 1.12 s | 3.95 s | 6.40 s | 1.58 s | 38.6 s | 1.61 s | 1.42 s | 1.70 s |
+| `B3/S23 64 64 1 -n a` | First | — | > 30 s | 2.06 s | 0.049 s | 0.020 s | 0.015 s | 5.97 s | 5.94 s | — |
+| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 2.05 s | 2.07 s | 3.33 s | N/A | 2.58 s | N/A | N/A | N/A | N/A |
+| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | — | 65.9 s | 14.4 s | 35.4 s | 65.3 s | — | > 180 s | 79.6 s | — |
+| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.96 s | 3.83 s | 3.55 s | 4.17 s | 2.70 s | — | 8.02 s | 4.55 s | 5.04 s |
+| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | — | 5.11 s | 0.96 s | — | 2.16 s | — | 0.28 s | > 30 s | 11.9 s |
+| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | — | 0.60 s | 0.70 s | 1.11 s | 0.69 s | 2.32 s | 1.91 s | 0.76 s | 0.93 s |
 
-| Case | Stopping condition | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood-guard` | `--pair-consistency` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First solution | 1.25 s | 3.90 s | 5.82 s | 1.53 s | 40.0 s | 1.70 s | 1.41 s | 1.98 s |
-| `B3/S23 64 64 1 -n a` | First solution | >600 s | 1.96 s | 0.042 s | 0.019 s | 0.018 s | 5.72 s | 5.77 s | >600 s |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First solution | 2.33 s | 3.41 s | N/A | 2.62 s | N/A | N/A | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First solution | 74.2 s | 14.0 s | 31.8 s | 60.8 s | >600 s | 378 s | 77.7 s | 81.7 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First solution | 4.25 s | 3.79 s | 4.09 s | 2.73 s | 432 s | 8.40 s | 4.75 s | 5.47 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | Through the 10th solution | 6.06 s | 0.920 s | 98.6 s | 2.13 s | >600 s | 0.276 s | 557 s | 12.7 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion (9,537 solutions) | 0.671 s | 0.707 s | 1.02 s | 0.692 s | 2.38 s | 3.07 s | 1.68 s | 1.04 s |
+### Combinations
 
-### Learning Combinations
-
-| Case | Stopping condition | `--nogood --backjump` | `--nogood-guard --backjump` | `--activity --nogood` | `--activity --nogood --backjump` | `--phase-saving --nogood` | `--phase-saving --nogood --backjump` | `--pair-consistency --nogood` | `--pair-consistency --nogood --backjump` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First solution | 2.96 s | 1.21 s | 1.94 s | 3.53 s | 5.96 s | 9.92 s | 1.81 s | 3.03 s |
-| `B3/S23 64 64 1 -n a` | First solution | 0.005235 s | 0.004349 s | 0.721 s | 0.007548 s | 0.007918 s | 0.005184 s | 11.5 s | 0.004427 s |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First solution | N/A | N/A | N/A | N/A | N/A | N/A | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First solution | >600 s | 77.9 s | 385 s | >600 s | 426 s | 521 s | 397 s | >600 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First solution | 16.6 s | 4.76 s | 4.77 s | 5.64 s | 4.69 s | 11.0 s | 8.81 s | 16.6 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | Through the 10th solution | 0.412 s | 11.9 s | 0.071 s | 0.077 s | 8.65 s | 0.114 s | 0.156 s | 0.210 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion (9,537 solutions) | 3.32 s | 1.70 s | 3.14 s | 3.41 s | 3.04 s | 3.20 s | 3.12 s | 3.29 s |
-
-### Branching Combinations
-
-| Case | Stopping condition | `--phase-saving --activity` | `--activity --backjump` | `--phase-saving --backjump` |
-| --- | --- | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First solution | 1.32 s | 31.2 s | >600 s |
-| `B3/S23 64 64 1 -n a` | First solution | >600 s | 0.021 s | 0.007795 s |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First solution | 4.07 s | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First solution | 54.3 s | >600 s | >600 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First solution | 4.14 s | >600 s | >600 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | Through the 10th solution | 16.0 s | >600 s | >600 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion (9,537 solutions) | 0.738 s | 3.17 s | 2.51 s |
-
-### Restart Combinations
-
-| Case | Stopping condition | `--restart` | `--restart --phase-saving` | `--restart --activity` | `--restart --backjump` | `--restart --nogood-guard` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First solution | 2.07 s | 6.05 s | 1.95 s | 3.46 s | 2.87 s |
-| `B3/S23 64 64 1 -n a` | First solution | 0.003913 s | 0.005312 s | 0.024 s | 0.004666 s | 0.004956 s |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First solution | N/A | N/A | N/A | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First solution | 384 s | 19.6 s | 306 s | >600 s | >600 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First solution | 8.75 s | 1.47 s | 5.18 s | 16.4 s | 245 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | Through the 10th solution | 1.04 s | 0.716 s | 231 s | 0.358 s | 146 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion (9,537 solutions) | 3.12 s | 3.08 s | 3.15 s | 3.26 s | 1.87 s |
+| Case | Stop | `--nogood --backjump` | `--activity --nogood` | `--restart` | `--restart --phase-saving` | `--pair-consistency --nogood` | `--pair-consistency --nogood --backjump` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `B3/S23 26 8 4 -y 1 -n a` | First | 2.77 s | — | — | 5.83 s | 1.72 s | — |
+| `B3/S23 64 64 1 -n a` | First | 0.0036 s | — | — | 0.0060 s | — | — |
+| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | — | — | > 180 s | 20.3 s | — | — |
+| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 15.1 s | 4.55 s | 8.26 s | 1.42 s | 8.28 s | — |
+| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 0.41 s | 0.067 s | 1.02 s | 0.68 s | 0.15 s | 0.21 s |
+| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 2.15 s | 2.09 s | 1.92 s | 1.91 s | 1.99 s | 2.15 s |
 
 ### Minimization
 
-| Case | Stopping condition | Plain | `--nogood` | `--phase-saving` | `--restart` | `--restart --phase-saving` | `--pair-consistency` | `--pair-consistency --nogood` |
+| Case | Stop | Plain | `--phase-saving` | `--nogood` | `--nogood --backjump` | `--activity --nogood` | `--restart --phase-saving` | `--pair-consistency --nogood` |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum (exhaustion under decreasing bounds) | >600 s (best 82) | 16.2 s | 44.6 s | 296 s | 241 s | 121 s | 44.0 s |
+| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 45.6 s | 16.1 s | 152.7 s | 12.7 s | 238.4 s | 42.3 s |
 
-Every completed minimization cell reached the same minimum population, 3; the
-plain cell timed out after finding population 82 while looking for a smaller
-solution. The minimization row was rerun with the same command to record the
-achieved minimum, so its listed times and minima come from that rerun.
-`--nogood` remains the best mode at 16.2 s; pair plus nogood needs 44.0 s and
-pair alone 121 s. The times are the final `elapsed_secs` at `NoSolution`, not
-the time of an intermediate solution. The JSON output exposes `min_population`,
-`max_population`, the effective `restart_interval`, and the `conflicts` and
-`restarts` counters, so these cells can be reproduced from the raw output.
+Every completed minimization mode reached population 3. Plain did not find a
+solution within its 60-second cap, so it has no comparable record-low value.
 
-The pair search is slower than the plain default on the hard first-solution
-rows. `--pair-consistency` costs 1.98 s against 1.25 s on
-`B3/S23 26 8 4`, 81.7 s against 74.2 s on `R3,C2,S2,B3,N+`, and 5.47 s against
-4.25 s on `B2n3/S23-q`. It is not a stronger default; it is an experimental
-consistency level whose exact joint enumeration has to pay for itself, and on
-these rows it does not. The exhaustive row is similar: 1.04 s against 0.671 s,
-although the pair search still enumerates all 9,537 solutions.
+### Reading The Results
 
-Pair consistency composes more usefully with learning on the 10th-solution row:
-`--pair-consistency --nogood --backjump` is 0.210 s against 0.412 s for
-`--nogood --backjump`, while `--pair-consistency --nogood` is 0.156 s against
-0.276 s for `--nogood`. It also improves the 64x64 backjump combination
-(0.0044 s against 0.0052 s), although the absolute best learning combination on
-the 10th-solution row remains `--activity --nogood` at 0.071 s. On the other
-hard rows the pair adds overhead rather than a new speedup:
-`--pair-consistency --nogood` is 1.81 s against 1.70 s on `B3/S23 26 8 4`,
-397 s against 378 s on `R3,C2,S2,B3,N+`, and 8.81 s against 8.40 s on
-`B2n3/S23-q`. The pair is `N/A` on the Generations row, and both plain and pair
-time out on `B3/S23 64 64 1`.
+The plain path no longer shows a systematic regression against `main`: it is
+about 3% faster on `c1` and `c5`, and about 1% slower on `c3`. These are
+single concurrent runs, so small differences should not be overinterpreted.
 
-The central learning comparison remains `--nogood` against
-`--nogood --backjump`. Chronological learning is faster on five of the six rows
-where both run: `B3/S23 26 8 4` 1.70 s against 2.96 s,
-`R3,C2,S2,B3,N+` 378 s against a timeout, `B2n3/S23-q` 8.40 s against 16.6 s,
-`B3/S23 20 20 2` 0.276 s against 0.412 s, and the exhaustion row 3.07 s
-against 3.32 s. The exception is `B3/S23 64 64 1`, where non-chronological
-resumption is essential: 0.0052 s against 5.72 s. `--nogood-guard` is the best
-experimental single flag on `B3/S23 26 8 4` (1.41 s) and is close to plain on
-`B2n3/S23-q` (4.75 s against 4.25 s), but it is still slow on the 10th-solution
-row (557 s against 0.276 s for unguarded nogood). `--nogood-guard --backjump`
-keeps the guarded behavior, at 77.9 s on the hard `R3,C2,S2,B3,N+` row and
-1.70 s on the exhaustion row.
+The best option is workload-dependent: plain wins `c1` and `c7`;
+`--nogood --backjump` wins `c2`; phase saving wins `c4`;
+`--restart --phase-saving` wins `c5`; and `--activity --nogood` wins both `c6`
+and minimization. This complementarity is the main reason to keep several
+small heuristics rather than promote one universal SAT-inspired mode.
 
-The branching profile is unchanged: combining phase saving and activity hurts
-the 64x64 case (timeout, while either part finishes below 2 s), and adding
-backjumping to a branching heuristic remains bad on the hard rows
-(`--activity --backjump` is 31.2 s on `B3/S23 26 8 4`, and times out on three
-other rows; `--phase-saving --backjump` times out there). The restart table is
-also mixed: `--restart --phase-saving` is decisive on `R3,C2,S2,B3,N+` and
-`B2n3/S23-q` (19.6 s and 1.47 s), is close to restart alone on
-`B3/S23 64 64 1` (0.0053 s against 0.0039 s), while
-`--restart --activity` collapses on `B3/S23 20 20 2` (231 s) and
-`--restart --backjump` times out on `R3,C2,S2,B3,N+`. On the exhaustive row
-every restart mode costs 1.87-3.26 s against 0.671 s for plain.
+Chronological nogood learning is faster than `--nogood --backjump` on `c1`,
+`c5`, `c6`, `c7`, and minimization. The large period-1 case is the important
+exception, where backjumping changes 5.97 s into 0.0036 s. The guard remains
+unreliable: on `c6` it exceeds 30 s while unguarded nogood learning takes
+0.28 s. Pair consistency improves the `c6` learning combinations but adds
+overhead as a standalone mode and on the other measured hard rows.
 
-On the exhaustive row, every learning mode costs 1.68-3.41 s against 0.671 s
-for plain. Every completed learning and restart cell enumerates exactly 9,537
-solutions; the pair cells do the same. The `--pair-consistency` row inherits
-the two-state restriction, so it is `N/A` on the Generations case.
-`--phase-saving --lookahead` is deliberately not listed: `guess()` consults the
-lookahead probe before phase saving, so phase saving is never read and the pair
-is behaviorally identical to `--lookahead` alone.
+## External CNF Reference
 
-The nogood rows use the automatic capacity unless a future benchmark explicitly
-records another value. Capacity sweeps and one-off profiling belong in the
-experiment notes or git history, not in additional tables in this document.
+[Logic Life Search](https://gitlab.com/OscarCunningham/logic-life-search)
+(LLS) is the useful external CNF reference. An older, single-run snapshot with
+LLS `ecf6c24` and kissat 4.0.4 found factoriosrc much faster on the measured
+first-solution cases, but nominally equal boxes were not always semantically
+equal: LLS constructs `p + 1` generations, treats drifting boundaries
+differently, and lacks the non-empty-front constraint. Those archived numbers
+are deliberately not mixed into the canonical table. A future comparison
+should rerun a matched protocol rather than extend the old table.
