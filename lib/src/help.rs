@@ -33,16 +33,12 @@ pub enum ConfigHelpField {
     PhaseSaving,
     /// The lookahead field.
     Lookahead,
-    /// The pair-consistency field.
-    PairConsistency,
     /// The backjump field.
     Backjump,
     /// The nogood field.
     Nogood,
     /// The nogood-capacity field.
     NogoodCapacity,
-    /// The nogood-guard field.
-    NogoodGuard,
     /// The activity field.
     Activity,
     /// The restart field.
@@ -77,11 +73,9 @@ impl ConfigHelpField {
             Self::NewState,
             Self::PhaseSaving,
             Self::Lookahead,
-            Self::PairConsistency,
             Self::Backjump,
             Self::Nogood,
             Self::NogoodCapacity,
-            Self::NogoodGuard,
             Self::Activity,
             Self::Restart,
             Self::RestartInterval,
@@ -100,11 +94,9 @@ impl ConfigHelpField {
             self,
             Self::PhaseSaving
                 | Self::Lookahead
-                | Self::PairConsistency
                 | Self::Backjump
                 | Self::Nogood
                 | Self::NogoodCapacity
-                | Self::NogoodGuard
                 | Self::Activity
                 | Self::Restart
                 | Self::RestartInterval
@@ -128,11 +120,9 @@ impl ConfigHelpField {
             Self::NewState => "New state",
             Self::PhaseSaving => "Phase saving",
             Self::Lookahead => "Lookahead",
-            Self::PairConsistency => "Pair consistency",
             Self::Backjump => "Backjump",
             Self::Nogood => "Nogood",
             Self::NogoodCapacity => "Nogood capacity",
-            Self::NogoodGuard => "Nogood guard",
             Self::Activity => "Activity",
             Self::Restart => "Restart",
             Self::RestartInterval => "Restart interval",
@@ -170,9 +160,6 @@ impl ConfigHelpField {
             Self::Lookahead => {
                 "Experimental: probe both states of an unknown cell before guessing it. Only for 2-state rules. May help or hurt."
             }
-            Self::PairConsistency => {
-                "Experimental: jointly check neighboring descriptor pairs for bounded local consequences that single-descriptor propagation misses. Only for 2-state rules."
-            }
             Self::Backjump => {
                 "Experimental: CDCL-style conflict analysis with non-chronological backtracking. Only for 2-state rules. Usually slower than the default backtracking."
             }
@@ -181,9 +168,6 @@ impl ConfigHelpField {
             }
             Self::NogoodCapacity => {
                 "Experimental: maximal number of learned patterns kept by the nogood database. Empty chooses a capacity scaled to the world size (4 entries per cell)."
-            }
-            Self::NogoodGuard => {
-                "Experimental: bound the work of the nogood database and conflict analysis per search step, suspending and re-probing them when the work exceeds the budget. Enables Nogood, not Backjump. Only for 2-state rules."
             }
             Self::Activity => {
                 "Experimental: favor cells that were recently involved in a conflict when guessing. Changes the branching order only."
@@ -219,11 +203,9 @@ impl ConfigHelpField {
             Self::NewState => "new_state",
             Self::PhaseSaving => "phase_saving",
             Self::Lookahead => "lookahead",
-            Self::PairConsistency => "pair_consistency",
             Self::Backjump => "backjump",
             Self::Nogood => "nogood",
             Self::NogoodCapacity => "nogood_capacity",
-            Self::NogoodGuard => "nogood_guard",
             Self::Activity => "activity",
             Self::Restart => "restart",
             Self::RestartInterval => "restart_interval",
@@ -368,7 +350,7 @@ mod tests {
         let fields: Vec<_> = ConfigHelpField::iter().collect();
         assert!(fields.contains(&ConfigHelpField::RuleString));
         assert!(fields.contains(&ConfigHelpField::KnownCells));
-        assert_eq!(fields.len(), 25);
+        assert_eq!(fields.len(), 23);
     }
 
     #[test]
@@ -381,11 +363,9 @@ mod tests {
             vec![
                 ConfigHelpField::PhaseSaving,
                 ConfigHelpField::Lookahead,
-                ConfigHelpField::PairConsistency,
                 ConfigHelpField::Backjump,
                 ConfigHelpField::Nogood,
                 ConfigHelpField::NogoodCapacity,
-                ConfigHelpField::NogoodGuard,
                 ConfigHelpField::Activity,
                 ConfigHelpField::Restart,
                 ConfigHelpField::RestartInterval,

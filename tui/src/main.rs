@@ -45,7 +45,6 @@ fn run_no_tui(
                         "hits": stats.hits,
                         "fired": stats.fired,
                         "reductions": stats.reductions,
-                        "bucket_updates": stats.bucket_updates,
                     })
                 });
                 let search = world.search_stats();
@@ -73,13 +72,6 @@ fn run_no_tui(
                         "steps": search.steps,
                         "conflicts": search.conflicts,
                         "restarts": search.restarts,
-                        "queued_cells": search.queued_cells,
-                        "analysis_scanned": search.analysis_scanned,
-                        "pair_consistency_checks": search.pair_consistency_checks,
-                        "pair_consistency_deductions": search.pair_consistency_deductions,
-                        "pair_consistency_conflicts": search.pair_consistency_conflicts,
-                        "guard_suspensions": search.guard_suspensions,
-                        "guard_resumes": search.guard_resumes,
                     },
                     "nogood": nogood,
                     "rle": rle,

@@ -59,7 +59,7 @@ const MAX_QUERY_VISITS: usize = 512;
 /// The maximum number of literals in a learned nogood.
 const MAX_NOGOOD_LITERALS: usize = 96;
 
-/// Statistics and control counters of the nogood database.
+/// Statistics of the nogood database.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct NogoodStats {
     /// The number of nogoods accepted into the database.
@@ -73,11 +73,6 @@ pub struct NogoodStats {
 
     /// The number of database reductions, also used as the eviction epoch.
     pub reductions: u64,
-
-    /// The number of index entries visited while updating counters.
-    ///
-    /// The search cost guard uses this to measure maintenance work.
-    pub bucket_updates: u64,
 }
 
 /// A learned nogood, stored as a canonical list of literals.
@@ -123,10 +118,7 @@ pub struct NogoodDb {
     /// Zero disables learning and queries.
     capacity: usize,
 
-    /// Whether counter maintenance, learning, and queries are active.
-    active: bool,
-
-    /// Database statistics and control counters.
+    /// Database statistics.
     stats: NogoodStats,
 }
 
@@ -149,7 +141,6 @@ impl NogoodDb {
             index: LiteralMap::default(),
             hashes: LiteralSet::default(),
             capacity,
-            active: true,
             stats: NogoodStats::default(),
         }
     }
@@ -170,39 +161,6 @@ impl NogoodDb {
         self.capacity > 0
     }
 
-    /// Whether the database is currently active.
-    #[inline]
-    pub const fn is_active(&self) -> bool {
-        self.active
-    }
-
-    /// Suspend or re-enable the database.
-    ///
-    /// A suspended database retains its entries but does not learn, maintain
-    /// counters, or answer queries. Call [`resync`](Self::resync) before
-    /// re-enabling it if any cell assignments changed during suspension.
-    #[inline]
-    pub(crate) const fn set_active(&mut self, active: bool) {
-        self.active = active;
-    }
-
-    /// Rebuild unmatched-literal counters from the current world state.
-    ///
-    /// Entries, usage metadata, and statistics are left unchanged.
-    pub(crate) fn resync<F>(&mut self, state_of: &mut F)
-    where
-        F: FnMut(u32) -> Option<CellState>,
-    {
-        for (id, entry) in self.entries.iter().enumerate() {
-            let matched = entry
-                .literals
-                .iter()
-                .filter(|&&(cell, state)| state_of(cell) == Some(state))
-                .count() as u32;
-            self.remaining[id] = entry.literals.len() as u32 - matched;
-        }
-    }
-
     /// Learn a nogood from `(cell index, state)` pairs.
     ///
     /// Literals are sorted before storage. Empty entries, entries with a
@@ -213,7 +171,7 @@ impl NogoodDb {
     where
         F: FnMut(u32) -> Option<CellState>,
     {
-        if !self.is_enabled() || !self.active {
+        if !self.is_enabled() {
             return;
         }
         if literals.is_empty() || literals.len() > MAX_NOGOOD_LITERALS {
@@ -325,13 +283,8 @@ impl NogoodDb {
     /// entry becomes fully matched, its id is returned as a conflict. Re-setting
     /// a cell can skip the one-short state, so the full-match check is required.
     pub fn on_set(&mut self, cell: u32, state: CellState, out: &mut Vec<u32>) -> Option<u32> {
-        if !self.active {
-            return None;
-        }
-
         let mut full_match = None;
         if let Some(ids) = self.index.get(&literal_key(cell, state)) {
-            self.stats.bucket_updates += ids.len() as u64;
             for &id in ids.iter() {
                 let remaining = &mut self.remaining[id as usize];
                 debug_assert!(*remaining > 0);
@@ -352,12 +305,7 @@ impl NogoodDb {
 
     /// Update counters after unsetting a cell.
     pub fn on_unset(&mut self, cell: u32, state: CellState) {
-        if !self.active {
-            return;
-        }
-
         if let Some(ids) = self.index.get(&literal_key(cell, state)) {
-            self.stats.bucket_updates += ids.len() as u64;
             for &id in ids.iter() {
                 let remaining = &mut self.remaining[id as usize];
                 debug_assert!(*remaining < self.entries[id as usize].literals.len() as u32);
@@ -374,7 +322,7 @@ impl NogoodDb {
     where
         F: FnMut(u32) -> Option<CellState>,
     {
-        if !self.active || *self.remaining.get(id as usize)? != 1 {
+        if *self.remaining.get(id as usize)? != 1 {
             return None;
         }
 
@@ -401,13 +349,12 @@ impl NogoodDb {
     where
         F: FnMut(u32) -> Option<CellState>,
     {
-        self.active
-            && self.entries.get(id as usize).is_some_and(|entry| {
-                entry
-                    .literals
-                    .iter()
-                    .all(|&(cell, state)| state_of(cell) == Some(state))
-            })
+        self.entries.get(id as usize).is_some_and(|entry| {
+            entry
+                .literals
+                .iter()
+                .all(|&(cell, state)| state_of(cell) == Some(state))
+        })
     }
 
     /// Whether assigning `state` to `cell` would complete a nogood.
@@ -445,10 +392,6 @@ impl NogoodDb {
     where
         F: FnMut(u32) -> Option<CellState>,
     {
-        if !self.active {
-            return None;
-        }
-
         let ids = self.index.get(&literal_key(cell, state))?;
         let mut found = None;
         let mut evaluated = 0usize;
@@ -514,7 +457,6 @@ impl NogoodDb {
         self.last_used_epoch.clear();
         self.index.clear();
         self.hashes.clear();
-        self.active = true;
     }
 
     /// The number of stored nogoods.
@@ -708,7 +650,6 @@ mod test {
         assert_eq!(candidates, [0]);
         assert_eq!(db.on_set(1, A, &mut candidates), Some(0));
         assert_eq!(db.uses.as_slice(), &[1]);
-        assert_eq!(db.stats().bucket_updates, 3);
     }
 
     #[test]
@@ -759,32 +700,6 @@ mod test {
         let mut stale = |cell| (cell == 0).then_some(D);
         assert_eq!(db.fire_candidate(candidates[0], &mut stale), None);
         assert_eq!(db.fire_candidate(9999, &mut stale), None);
-    }
-
-    #[test]
-    fn suspension_disables_work_and_resync_restores_counters() {
-        let mut db = db_with_entries(&[&[(0, D), (1, A)]]);
-        db.set_active(false);
-        learn(&mut db, &[(2, D)]);
-        assert_eq!(db.len(), 1);
-
-        let mut state = State::new();
-        set(&mut db, &mut state, 0, D);
-        let mut candidates = Vec::new();
-        assert_eq!(db.on_set(1, A, &mut candidates), None);
-        assert!(candidates.is_empty());
-        assert_eq!(db.stats().bucket_updates, 0);
-        assert!(!db.blocks(1, A, state_of_assignments(&state)));
-        assert_eq!(
-            db.fire_candidate(0, &mut state_of_assignments(&state)),
-            None
-        );
-
-        let mut state_of = state_of_assignments(&state);
-        db.resync(&mut state_of);
-        assert_eq!(db.remaining[0], 1);
-        db.set_active(true);
-        assert!(db.blocks(1, A, state_of_assignments(&state)));
     }
 
     #[test]
@@ -870,7 +785,6 @@ mod test {
         let mut db = db_with_entries(&[&[(1, D), (2, A)]]);
         db.clear();
         assert!(db.is_empty());
-        assert!(db.is_active());
         assert_eq!(db.stats().learned, 1);
     }
 

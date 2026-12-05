@@ -292,16 +292,6 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub lookahead: bool,
 
-    /// Whether to jointly check overlapping descriptor pairs at fixed points.
-    ///
-    /// The bounded exact enumeration can find a shared conflict or force a
-    /// cell that neither descriptor forces alone. Large or weakly overlapping
-    /// pairs are skipped, which loses pruning but not correctness. Only
-    /// two-state rules are supported. The default is `false`.
-    #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub pair_consistency: bool,
-
     /// Whether to resume analyzed local conflicts by non-chronological backjumping.
     ///
     /// The shared 1-UIP-style analysis is also enabled by [`nogood`](Self::nogood),
@@ -331,16 +321,6 @@ pub struct Config {
     #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
     #[cfg_attr(feature = "serde", serde(default))]
     pub nogood_capacity: Option<usize>,
-
-    /// Whether to suspend conflict analysis and nogoods when their work is too high.
-    ///
-    /// A deterministic operation-count budget disables the machinery until a
-    /// backoff expires, then re-enables it and resynchronizes the database.
-    /// This implies [`nogood`](Self::nogood), but not [`backjump`](Self::backjump),
-    /// and inherits the two-state restriction. The default is `false`.
-    #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub nogood_guard: bool,
 
     /// Whether to branch on the most conflict-active cell in a small window.
     ///
@@ -430,11 +410,9 @@ impl Config {
             new_state: NewState::Dead,
             phase_saving: false,
             lookahead: false,
-            pair_consistency: false,
             backjump: false,
             nogood: false,
             nogood_capacity: None,
-            nogood_guard: false,
             activity: false,
             restart: false,
             restart_interval: None,
@@ -526,16 +504,6 @@ impl Config {
         self
     }
 
-    /// Enable bounded joint checks on pairs of neighboring descriptors.
-    ///
-    /// See [`pair_consistency`](Config::pair_consistency) for more details.
-    #[inline]
-    #[must_use]
-    pub const fn with_pair_consistency(mut self) -> Self {
-        self.pair_consistency = true;
-        self
-    }
-
     /// Enable the CDCL-style conflict analysis with non-chronological
     /// backtracking.
     ///
@@ -567,18 +535,6 @@ impl Config {
     #[must_use]
     pub const fn with_nogood_capacity(mut self, capacity: usize) -> Self {
         self.nogood_capacity = Some(capacity);
-        self
-    }
-
-    /// Enable the run-time cost guard of the nogood machinery.
-    ///
-    /// This enables [`nogood`](Config::nogood) implicitly.
-    ///
-    /// See [`nogood_guard`](Config::nogood_guard) for more details.
-    #[inline]
-    #[must_use]
-    pub const fn with_nogood_guard(mut self) -> Self {
-        self.nogood_guard = true;
         self
     }
 
@@ -706,10 +662,8 @@ impl Config {
     pub(crate) const fn is_plain(&self) -> bool {
         !(self.phase_saving
             || self.lookahead
-            || self.pair_consistency
             || self.backjump
             || self.nogood
-            || self.nogood_guard
             || self.activity
             || self.restart)
     }
@@ -762,14 +716,6 @@ impl Config {
         let rule = self.parse_rule()?;
         check_rule_symmetry(&rule, self.symmetry, self.transformation)?;
 
-        // The cost guard bounds the machinery of the nogood database and the
-        // conflict analysis, so it enables the database implicitly and shares
-        // its restrictions. It does not enable backjumping: the guard bounds
-        // whichever resumption policy the configuration selected.
-        if self.nogood_guard {
-            self.nogood = true;
-        }
-
         // Restarts use the learned nogoods to change the search path. A
         // deterministic restart without learned clauses would re-enter the
         // same path, so `restart` enables the database implicitly.
@@ -808,14 +754,6 @@ impl Config {
         // states of a Generations rule.
         if self.lookahead && rule.states > 2 {
             return Err(ConfigError::LookaheadUnsupported);
-        }
-
-        // The pair consistency check enumerates assignments of binary cells
-        // and uses the two-state descriptor table. Generations rules need a
-        // multi-valued transition evaluator and a domain representation that
-        // can retain several supported dying states.
-        if self.pair_consistency && rule.states > 2 {
-            return Err(ConfigError::PairConsistencyUnsupported);
         }
 
         // For a B0 rule, the cells outside the search range are assumed to
@@ -1084,39 +1022,6 @@ mod tests {
         assert!(matches!(
             check_rule_symmetry(&only_nw, Symmetry::C1, Transformation::S0),
             Err(ConfigError::TransformationIncompatibleWithRule)
-        ));
-    }
-
-    #[test]
-    fn test_pair_consistency_rejects_generations() {
-        assert!(matches!(
-            Config::new("B3/S23/3", 3, 3, 1)
-                .with_pair_consistency()
-                .check(),
-            Err(ConfigError::PairConsistencyUnsupported)
-        ));
-        assert!(
-            Config::new("B3/S23", 3, 3, 1)
-                .with_pair_consistency()
-                .check()
-                .is_ok()
-        );
-    }
-
-    #[test]
-    fn test_nogood_guard_enables_nogood_only() {
-        let mut config = Config::new("B3/S23", 3, 3, 1).with_nogood_guard();
-        config.check().unwrap();
-        assert!(config.nogood, "the guard enables the nogood database");
-        assert!(
-            !config.backjump,
-            "the guard does not enable non-chronological backjumping"
-        );
-
-        // The guard shares the nogood restrictions.
-        assert!(matches!(
-            Config::new("B3/S23/3", 3, 3, 1).with_nogood_guard().check(),
-            Err(ConfigError::NogoodUnsupported)
         ));
     }
 

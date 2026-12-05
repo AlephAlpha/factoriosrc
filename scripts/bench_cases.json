@@ -1,0 +1,121 @@
+{
+  "cases": [
+    {
+      "name": "c1",
+      "args": ["-r", "B3/S23", "26", "8", "4", "-y", "1", "-n", "a"],
+      "stop": "first",
+      "timeout": 120,
+      "two_state": true
+    },
+    {
+      "name": "c2",
+      "args": ["-r", "B3/S23", "64", "64", "1", "-n", "a"],
+      "stop": "first",
+      "timeout": 30,
+      "two_state": true
+    },
+    {
+      "name": "c3",
+      "args": ["-r", "3457/357/5", "20", "16", "7", "-x", "3", "-s", "D2-", "-n", "a"],
+      "stop": "first",
+      "timeout": 60,
+      "two_state": false
+    },
+    {
+      "name": "c4",
+      "args": ["-r", "R3,C2,S2,B3,N+", "50", "10", "4", "-x", "2", "-s", "D2-", "-n", "a"],
+      "stop": "first",
+      "timeout": 180,
+      "two_state": true
+    },
+    {
+      "name": "c5",
+      "args": ["-r", "B2n3/S23-q", "30", "9", "4", "-x", "1", "-n", "a"],
+      "stop": "first",
+      "timeout": 120,
+      "two_state": true
+    },
+    {
+      "name": "c6",
+      "args": ["-r", "B3/S23", "20", "20", "2", "-n", "r", "--seed", "1"],
+      "stop": "tenth",
+      "timeout": 120,
+      "timeout_overrides": {"nogood-guard": 30},
+      "two_state": true
+    },
+    {
+      "name": "c7",
+      "args": ["-r", "B3/S23", "7", "7", "2", "-n", "a"],
+      "stop": "exhaustion",
+      "timeout": 120,
+      "two_state": true
+    },
+    {
+      "name": "min",
+      "args": [
+        "-r",
+        "B3/S23",
+        "16",
+        "16",
+        "2",
+        "-n",
+        "r",
+        "--seed",
+        "1",
+        "--reduce-max-population"
+      ],
+      "stop": "minimum",
+      "timeout": 300,
+      "timeout_overrides": {"plain": 60},
+      "two_state": true
+    }
+  ],
+  "modes": [
+    {"name": "plain", "args": []},
+    {"name": "phase-saving", "args": ["--phase-saving"]},
+    {"name": "lookahead", "args": ["--lookahead"], "two_state_only": true},
+    {"name": "activity", "args": ["--activity"]},
+    {"name": "backjump", "args": ["--backjump"], "two_state_only": true},
+    {"name": "nogood", "args": ["--nogood"], "two_state_only": true},
+    {
+      "name": "nogood-backjump",
+      "args": ["--nogood", "--backjump"],
+      "two_state_only": true
+    },
+    {
+      "name": "activity-nogood",
+      "args": ["--activity", "--nogood"],
+      "two_state_only": true
+    },
+    {"name": "restart", "args": ["--restart"], "two_state_only": true},
+    {
+      "name": "restart-phase-saving",
+      "args": ["--restart", "--phase-saving"],
+      "two_state_only": true
+    },
+    {
+      "name": "nogood-guard",
+      "args": ["--nogood-guard"],
+      "two_state_only": true,
+      "legacy": true
+    },
+    {
+      "name": "pair-consistency",
+      "args": ["--pair-consistency"],
+      "two_state_only": true,
+      "legacy": true
+    },
+    {
+      "name": "pair-nogood",
+      "args": ["--pair-consistency", "--nogood"],
+      "two_state_only": true,
+      "legacy": true
+    },
+    {
+      "name": "pair-nogood-backjump",
+      "args": ["--pair-consistency", "--nogood", "--backjump"],
+      "two_state_only": true,
+      "legacy": true
+    }
+  ]
+}

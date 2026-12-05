@@ -1,3 +1,7 @@
 /target
 *.json
+!/scripts/bench_cases.json
+/bench-results/
 /egui/dist
+__pycache__/
+*.pyc

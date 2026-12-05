@@ -1,9 +1,10 @@
 # SAT-Inspired Search in factoriosrc
 
-> **Scope.** This note records the experimental search mechanisms, their
-> correctness boundaries, merge recommendations, and one canonical benchmark.
-> It is not a SAT-solver survey. `Config::check()` and the implementation are
-> the source of truth.
+> **Scope.** This note records the SAT-inspired search mechanisms that were
+> kept after the consolidation, their correctness boundaries, and one archived
+> benchmark snapshot. The SAT exploration is closed: the cost guard and pair
+> consistency were removed. It is not a SAT-solver survey. `Config::check()`
+> and the implementation are the source of truth.
 
 `factoriosrc` searches finite cellular-automaton worlds with incremental
 transition descriptors, symmetry deductions, and chronological backtracking.
@@ -24,19 +25,20 @@ universal replacement for the plain search.
 | `--backjump` | Resolve selected local conflicts to a 1-UIP and resume non-chronologically. | Two-state rules; without persistent nogoods it often revisits work. |
 | `--nogood` | Learn absolute-position forbidden assignments and propagate them; resume chronologically. | Two-state rules; valid only in the current `World`. |
 | `--nogood --backjump` | Combine persistent learning with non-chronological resumption. | Same restrictions; helps some regimes and hurts others. |
-| `--nogood-guard` | Enable nogoods and suspend analysis when its operation-count budget is exceeded. | Heuristic cost control, not a wall-time guarantee. |
-| `--pair-consistency` | Exactly join a bounded number of overlapping descriptor pairs. | Two-state rules; local and non-persistent. |
 | `--restart` | Perform Luby-scheduled restarts while retaining nogoods, phases, and activity. | Implies `--nogood`; restricted during enumeration. |
 | `--nogood-capacity`, `--restart-interval` | Tune the database and restart schedule. | Do not enable a method by themselves. |
 
-`nogood_guard` and `restart` imply `nogood`; `backjump` remains independent.
-Lookahead, pair consistency, conflict analysis, nogoods, and restarts reject
-rules with more than two states. Phase saving and activity also work for
-Generations rules.
+`restart` implies `nogood`; `backjump` remains independent. Lookahead, conflict
+analysis, nogoods, and restarts reject rules with more than two states. Phase
+saving and activity also work for Generations rules.
+
+The former `--nogood-guard` and `--pair-consistency` options were removed in
+the consolidation. Their implementation and measurements remain available at
+the `sat-final` tag, but they are not part of the current configuration.
 
 **Status terms.** *Implemented* means a code path exists, not that it is
-faster. *Measured* refers only to the canonical table below. *Rejected* means
-a prototype was measured and removed. Older capacity measurements and the LLS
+faster. *Measured* refers only to the archived table below. *Rejected* means a
+prototype was measured and removed. Older capacity measurements and the LLS
 comparison are historical material, not current benchmark results.
 
 ## Search Model
@@ -54,9 +56,8 @@ A search step performs the following work:
 2. `check_stack()` propagates from the unchecked trail suffix. `check_affected()`
    checks global constraints, symmetry, pending nogoods, and affected
    descriptors.
-3. At a fixed point, pair consistency may run before `guess()` chooses the next
-   branch. Activity can alter the cell; lookahead and phase saving can alter
-   its polarity.
+3. At a fixed point, `guess()` chooses the next branch. Activity can alter the
+   cell; lookahead and phase saving can alter its polarity.
 4. A conflict either enters 1-UIP analysis or uses chronological backtracking.
    With `--nogood` alone, analysis learns a nogood but still resumes
    chronologically.
@@ -79,22 +80,20 @@ compile time. Experimental and plain searches share the same source rather
 than maintaining two algorithms.
 
 Detailed profiling counters were removed from inner loops. The remaining
-`SearchStats` and `NogoodStats` fields either drive restarts, the guard, or
-eviction, or provide a few lightweight sanity checks. This restored the plain
-search to the performance level of `main` in the deterministic comparisons
-recorded below; no experiment had to be deleted for that reason.
+`SearchStats` and `NogoodStats` fields are lightweight diagnostics; `conflicts`
+also drives restarts. This restored the plain search to the performance level
+of `main` in the deterministic comparisons recorded below; no experiment had
+to be deleted for that reason.
 
 ## Correctness Boundaries
 
 ### N-ary and global constraints
 
 A learned nogood is sound only for the assignments and assumptions from which
-it was derived. Descriptor-pair conclusions are exact when enumerated, but
-skipping a pair loses pruning rather than proving anything. `front_count` and
-`below_max` are global constraints and produce `Confl::Global`; they do not
-enter conflict analysis. The period check likewise remains a complete
-assignment check. The front invariant is documented in
-[`docs/front.md`](front.md).
+it was derived. `front_count` and `below_max` are global constraints and
+produce `Confl::Global`; they do not enter conflict analysis. The period check
+likewise remains a complete assignment check. The front invariant is
+documented in [`docs/front.md`](front.md).
 
 ### Background, padding, and B0
 
@@ -114,7 +113,7 @@ translation, symmetry, generation rotation, rule, or world size.
 Dying states advance deterministically and count as dead only in the underlying
 two-state neighborhood relation. A binary deduction is therefore not
 automatically valid for every dying state. Lookahead, conflict analysis,
-nogoods, pair consistency, and restarts are rejected instead of approximated.
+nogoods, and restarts are rejected instead of approximated.
 
 ### Enumeration and persistence
 
@@ -127,8 +126,10 @@ not a heuristic.
 
 Serialization preserves the ordinary configuration, visible trail, RNG, and
 reported-solution count. It does not preserve antecedents, nogoods, activity,
-guard state, restart schedules, or phases of already unset cells. Loading can
-change the heuristic path but must not change the intended solution set.
+restart schedules, or phases of already unset cells. Loading can change the
+heuristic path but must not change the intended solution set. Old saves that
+still contain the removed `pair_consistency` or `nogood_guard` fields load
+normally because unknown configuration fields are ignored.
 
 ## Mechanisms
 
@@ -151,7 +152,7 @@ antecedents. Descriptor antecedents are reconstructed from the source and
 include only cells earlier on the trail. Clause antecedents live in a compacted
 world-local arena and become stale when their recorded trail positions change.
 
-For rule, symmetry, pair, and nogood conflicts, `World::analyze()` resolves
+For rule, symmetry, and nogood conflicts, `World::analyze()` resolves
 current-level literals to a 1-UIP when possible. With `--backjump`, it pops to
 the highest remaining clause level, subject to the flip-carrier guard, and
 assigns the opposite 1-UIP state with a clause reason. With `--nogood` alone,
@@ -170,39 +171,13 @@ literal counters:
 - a full match is revalidated and reported as `Confl::Nogood`;
 - a completion query can skip a blocked chronological flip.
 
-Lookahead probes do not update these counters. A suspended database is
-resynchronized before reuse.
+Lookahead probes do not update these counters.
 
 The automatic capacity is `max(2048, 4 * world_size)`, including padding.
 Learned entries are limited to 96 literals. Completion queries visit at most
 512 index entries and evaluate at most 64 candidates. At capacity, the worse
 half is evicted by `(last-used reduction epoch, use count, id)`. These bounds
-can lose pruning but cannot change the solution set. Capacity is also a
-maintenance budget: every real assignment walks its literal bucket.
-
-`--nogood-guard` monitors
-`queued_cells + analysis_scanned + bucket_updates`. Exceeding its deterministic
-budget suspends analysis and database maintenance; an exponential cooldown
-controls reactivation. It does not prove that wall time will improve.
-
-### Bounded descriptor-pair consistency
-
-At a propagation fixed point, pair consistency examines descriptors near the
-earliest unknown chain cell. It considers at most four same-generation peers
-and performs at most one joint enumeration. A pair must share at least two
-unknown cells and have at most four unknown cells in its union, so enumeration
-has at most 16 assignments.
-
-The checker works on descriptor copies and deduplicates cells and successor
-aliases by pointer identity. It accumulates projected support for each unknown
-cell: no joint solution is `Confl::RulePair`, a single supported state becomes
-one deduction, and complete two-state support allows an exact early exit. Only
-one deduction is committed before returning to ordinary propagation. Pair
-deductions use an explicit clause antecedent when analysis is enabled.
-
-This is not global path consistency: skipped pairs and larger networks are
-outside its scope, and pair facts are not persisted. Generations rules would
-require multi-valued domains rather than the current binary support sets.
+can lose pruning but cannot change the solution set.
 
 ### Restarts
 
@@ -215,29 +190,28 @@ Before the first reported solution, revisiting exhausted branches is safe but
 may repeat work. After a solution, restarts stop unless
 `reduce_max_population` is active. In that mode every old solution exceeds the
 new bound, so revisiting cannot duplicate it. Tightening the bound starts a new
-restart schedule. Restarts are deferred while the guard has suspended nogoods.
+restart schedule.
 
-## Merge Recommendations
+## Consolidation Status
 
-**Do not merge the whole experiment matrix as equally endorsed features.** A
-reasonable long-term split is:
+The SAT exploration is closed. The retained mechanisms stay opt-in; none is a
+universal replacement for the plain search.
 
-| Mechanism | Recommendation | Reason |
+| Mechanism | Status | Reason |
 | --- | --- | --- |
-| Phase saving | Keep for `main`. | Small implementation, useful on several first-solution and enumeration workloads. |
-| Lookahead | Keep as an opt-in. | Expensive in some searches, but exceptionally effective on shallow large worlds. |
-| Activity | Keep as an opt-in. | Localized branching change; activity plus nogood is the fastest measured minimization mode. |
-| Nogood learning | Keep for `main`. | Strongest general learning experiment, especially for enumeration and minimization. |
-| Backjumping | Keep with nogoods, not as a recommended standalone mode. | The combination is decisive on the large period-1 case; standalone backjumping is usually poor. |
-| Restarts | Keep experimental pending broader evidence. | `--restart --phase-saving` wins on `c5`, but other restart combinations are unstable. |
-| Cost guard | Research-only; a later removal candidate. | It limits some pathological costs but fails badly on others and adds scheduling complexity. |
-| Pair consistency | Research-only; the strongest later removal candidate. | It is the most isolated and unsafe-heavy experiment, with overhead on most hard rows. |
+| Phase saving | Retained, opt-in. | Small implementation, useful on several first-solution and enumeration workloads. |
+| Lookahead | Retained, opt-in. | Expensive in some searches, but exceptionally effective on shallow large worlds. |
+| Activity | Retained, opt-in. | Localized branching change; activity plus nogood is the fastest measured minimization mode. |
+| Nogood learning | Retained, opt-in. | Strongest general learning experiment, especially for enumeration and minimization. |
+| Backjumping | Retained, opt-in with nogoods. | The combination is decisive on the large period-1 case; standalone backjumping is usually poor. |
+| Restarts | Retained, opt-in pending a new benchmark. | `--restart --phase-saving` wins on `c5`, but other restart combinations are unstable. |
+| Cost guard | Removed. | It limited some pathological costs but failed badly on others and added scheduling complexity. |
+| Pair consistency | Removed. | It was the most isolated and unsafe-heavy experiment, with overhead on most hard rows. |
 
-There is **no default-performance reason to delete any experiment now**. The
-const-generic plain path and statistics cleanup address that regression
-independently. Removal decisions should instead be based on maintenance cost,
-public API surface, and reproducible benefits. The canonical benchmark should
-be rerun before actually removing restarts, the guard, or pair consistency.
+The removed mechanisms remain in the `sat-final` tag for reference. The
+const-generic plain path and the remaining diagnostics are independent of
+those removals. A unified canonical rerun on the benchmark machine is still
+pending; do not treat the archived snapshot below as a current comparison.
 
 ## Rejected Prototypes
 
@@ -252,6 +226,13 @@ These results are retained only to avoid repeating work; none is current code.
 - **Translation-relative and cross-world nogoods:** watch-based placement
   creation was orders of magnitude slower than exact-position entries. A new
   attempt would need a fundamentally cheaper representation, not just tuning.
+- **Cost guard:** suspended analysis and database maintenance when a
+  deterministic operation budget was exceeded. It failed badly on some
+  regimes, added scheduling complexity, and was removed in the consolidation.
+- **Bounded descriptor-pair consistency:** exactly joined a small set of
+  overlapping descriptor pairs at propagation fixed points. It was local,
+  non-persistent, unsafe-heavy, and added overhead on most hard rows; it was
+  removed in the consolidation. The code remains at `sat-final`.
 
 Detailed historical capacity sweeps are archived in
 [`docs/capacity-study.md`](capacity-study.md); their diagnostic fields are not
@@ -259,8 +240,10 @@ part of the current JSON interface.
 
 ## Future Ideas
 
-These are proposals, not commitments. Start with a differential correctness
-test and a small benchmark before adding a permanent option.
+These are proposals, not commitments. The SAT-specific follow-up is closed:
+items 1, 4, 5, and 8 are engineering directions, while items 2, 6, and 7 would
+reopen search-theory work and are not planned now. Start with a differential
+correctness test and a small benchmark before adding a permanent option.
 
 1. **Automatic per-workload strategy selection.** Use a short deterministic
    probe to choose among plain, phase saving, activity plus nogood, and restart
@@ -308,7 +291,6 @@ need to be specified before its results could be compared fairly.
 | States, descriptors, rule-table implications | `lib/src/rule.rs` |
 | Reasons and antecedents | `lib/src/cell.rs` |
 | Nogood storage, propagation, and eviction | `lib/src/nogood.rs` |
-| Pair scope collection and joint support | `lib/src/consistency.rs` |
 | Front invariant | [`docs/front.md`](front.md) |
 
 For search changes:
@@ -316,15 +298,46 @@ For search changes:
 - Compare solution **multisets**, not only sets or counts, against plain search.
 - Cover B0, symmetry and transformation, known cells, population bounds,
   minimization, save/load, world growth, and forced nogood eviction as relevant.
-- For pair changes, include pointer aliases such as `period == 1` and test both
-  exact outcomes and production skip limits.
 - Run `just test`, the wasm check, and the Miri tests required by
   [`AGENTS.md`](../AGENTS.md) for unsafe internals.
 - Record performance only with a command, commit, build profile, environment,
-  stopping condition, and result. Update the single canonical table in place;
-  do not append date-specific benchmark logs.
+  stopping condition, and result. The driver is `scripts/bench.py`; update the
+  single canonical table in place after a unified rerun, and do not append
+  date-specific benchmark logs.
 
-## Canonical Benchmark
+## Benchmark Protocol
+
+The current driver is `scripts/bench.py`, with the matrix in
+`scripts/bench_cases.json`. It repeats each case, stops a 10th-solution run
+after the 10th solution instead of enumerating further, enforces per-cell
+timeouts, and records commit, toolchain, CPU, memory, binary hash, wall time,
+and the program's internal `elapsed_secs`. Run it on the benchmark machine
+with a release build:
+
+```sh
+just bench-canonical --runs 3
+```
+
+Local relative measurements are valid on other machines when the same binary,
+profile, and protocol are used, but they must not replace the canonical table.
+To measure the removed mechanisms, build the `sat-final` tag in a separate
+worktree and point the driver at its binary and repository:
+
+```sh
+git worktree add ../factoriosrc-sat-final sat-final
+cargo build --release --manifest-path ../factoriosrc-sat-final/Cargo.toml
+python3 scripts/bench.py \
+  --binary ../factoriosrc-sat-final/target/release/factoriosrc-tui \
+  --repo ../factoriosrc-sat-final \
+  --include-legacy --label before-sat-final --runs 3
+```
+
+## Archived Pre-Consolidation Benchmark
+
+This snapshot predates the removal of `--nogood-guard` and
+`--pair-consistency`. It is kept only as historical evidence for the
+consolidation decisions; it is not a current comparison. A unified rerun with
+`scripts/bench.py` on the benchmark machine is pending.
 
 Measured on 2026-11-27 and 2026-11-28 with `cargo build --release` at commit
 `805a973f867d57395a27999e87de6493cc0b08a5`. The three `main` cells use
@@ -396,10 +409,11 @@ small heuristics rather than promote one universal SAT-inspired mode.
 
 Chronological nogood learning is faster than `--nogood --backjump` on `c1`,
 `c5`, `c6`, `c7`, and minimization. The large period-1 case is the important
-exception, where backjumping changes 5.97 s into 0.0036 s. The guard remains
-unreliable: on `c6` it exceeds 30 s while unguarded nogood learning takes
-0.28 s. Pair consistency improves the `c6` learning combinations but adds
-overhead as a standalone mode and on the other measured hard rows.
+exception, where backjumping changes 5.97 s into 0.0036 s. In this snapshot the
+guard remains unreliable: on `c6` it exceeds 30 s while unguarded nogood
+learning takes 0.28 s. Pair consistency improves the `c6` learning
+combinations but adds overhead as a standalone mode and on the other measured
+hard rows. Those two mechanisms were removed after this snapshot.
 
 ## External CNF Reference
 

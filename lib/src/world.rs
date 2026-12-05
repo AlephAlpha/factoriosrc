@@ -105,22 +105,16 @@ pub struct TrailMeta {
 ///
 /// When the conflict analysis machinery is enabled (by
 /// [`Config::backjump`](crate::Config::backjump) or
-/// [`Config::nogood`](crate::Config::nogood)), a [`Rule`](Confl::Rule),
-/// [`RulePair`](Confl::RulePair), or [`Symmetry`](Confl::Symmetry) conflict is
-/// analyzed; a [`Global`](Confl::Global) conflict is a global constraint
-/// failure and is handled by chronological backtracking.
+/// [`Config::nogood`](crate::Config::nogood)), a [`Rule`](Confl::Rule) or
+/// [`Symmetry`](Confl::Symmetry) conflict is analyzed; a
+/// [`Global`](Confl::Global) conflict is a global constraint failure and is
+/// handled by chronological backtracking.
 #[derive(Debug, Clone, Copy)]
 pub enum Confl {
     /// The rule lookup on the neighborhood descriptor of a cell found a conflict.
     ///
     /// The cell must be in the same world as `self`.
     Rule(*const LifeCell),
-
-    /// Two descriptors have no joint solution for the current assignment.
-    ///
-    /// The cells are the two descriptor sources. They must be in the same
-    /// world as `self`.
-    RulePair(*const LifeCell, *const LifeCell),
 
     /// Two symmetry-equivalent cells have different states.
     ///
@@ -140,13 +134,11 @@ pub enum Confl {
     Global,
 }
 
-/// Search counters used by the public interface and experimental controls.
+/// Search counters used by the public interface.
 ///
 /// The counters accumulate across calls to [`search`](World::search) and are
-/// not serialized. `conflicts` drives restarts; `queued_cells` and
-/// `analysis_scanned` are work inputs of the cost guard. The remaining fields
-/// are lightweight diagnostics. Detailed profiling counters are deliberately
-/// kept out of the propagation hot path.
+/// not serialized. They are lightweight diagnostics; detailed profiling
+/// counters are deliberately kept out of the propagation hot path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SearchStats {
     /// The number of internal search steps across all search calls.
@@ -157,55 +149,7 @@ pub struct SearchStats {
 
     /// The number of restarts performed by the search.
     pub restarts: u64,
-
-    /// The number of queued cells at the start of guarded propagation rounds.
-    pub queued_cells: u64,
-
-    /// The number of descriptor cells scanned by conflict analysis.
-    pub analysis_scanned: u64,
-
-    /// The number of descriptor pairs passed to the bounded consistency check.
-    pub pair_consistency_checks: u64,
-
-    /// The number of cells forced by bounded pair checks.
-    pub pair_consistency_deductions: u64,
-
-    /// The number of pair checks that found no joint solution.
-    pub pair_consistency_conflicts: u64,
-
-    /// The number of times the cost guard suspended the machinery.
-    pub guard_suspensions: u64,
-
-    /// The number of times the cost guard re-enabled the machinery.
-    pub guard_resumes: u64,
 }
-
-/// The number of search steps between cost-guard budget evaluations.
-///
-/// The interval is short so that a re-probe of a suspended machinery costs
-/// only a few hundred expensive steps; the budget is checked cumulatively, so
-/// a pathological regime suspends again almost immediately.
-const GUARD_INTERVAL: u64 = 1024;
-
-/// The base suspension length of the cost guard, in search steps.
-///
-/// A suspended machinery is re-probed after this many steps, doubled for
-/// each consecutive suspension; see [`Guard`].
-const GUARD_SUSPENSION: u64 = 1 << 18;
-
-/// The machinery work budget per search step.
-///
-/// Work is the sum of [`SearchStats::queued_cells`],
-/// [`SearchStats::analysis_scanned`], and `NogoodStats::bucket_updates`.
-/// The budget is deliberately far above ordinary propagation work.
-const GUARD_BUDGET: u64 = 512;
-
-/// The maximal backoff exponent of the cost guard.
-///
-/// After a suspension, the machinery is re-probed after `suspension << n`
-/// steps, where `n` is the number of consecutive suspensions, capped at this
-/// value.
-pub const GUARD_MAX_BACKOFF: u32 = 6;
 
 /// The default base interval of the Luby restart sequence, in conflicts.
 ///
@@ -228,64 +172,6 @@ pub const RESTART_LIMIT: u64 = 512;
 /// this margin, so small searches never pay for a compaction and the memory
 /// stays proportional to the live trail.
 const REASON_ARENA_MARGIN: u64 = 1 << 12;
-
-/// The cost guard of the experimental machinery.
-///
-/// The guard bounds the work that conflict analysis and the nogood database
-/// spend relative to the search itself. It measures the machinery work over
-/// the last [`GUARD_INTERVAL`] search steps and suspends the machinery when
-/// the work exceeds [`GUARD_BUDGET`] per step, so a regime where the
-/// machinery does not pay off falls back to the plain chronological search
-/// instead of running much slower. Suspended machinery is re-probed after an
-/// exponentially growing cooldown, so the guard can re-enable it when the
-/// regime changes.
-///
-/// The guard is opt-in via
-/// [`Config::nogood_guard`](crate::Config::nogood_guard); without it the
-/// machinery always stays active.
-///
-/// The budget is checked frequently and cumulatively rather than at the end
-/// of a long window: the pathological regimes spend hundreds of machinery
-/// operations per step, so a long probe would itself be the cost the guard
-/// is meant to bound. A search that finishes before the first evaluation
-/// keeps the full machinery.
-///
-/// The guard is deterministic: its decisions depend only on the work
-/// counters, not on wall time. It is heuristic state and is not serialized.
-#[derive(Debug, Clone, Copy)]
-pub struct Guard {
-    /// Whether the machinery is currently active.
-    pub(crate) active: bool,
-    /// The search step of the last budget evaluation.
-    pub(crate) check_step: u64,
-    /// The machinery work at the last budget evaluation.
-    pub(crate) check_work: u64,
-    /// The search step at which a suspended machinery may be re-probed.
-    pub(crate) resume_step: u64,
-    /// The number of consecutive suspensions, used for the backoff.
-    pub(crate) suspensions: u32,
-    /// The machinery work budget per search step.
-    pub(crate) budget: u64,
-    /// The number of search steps between budget evaluations.
-    pub(crate) interval: u64,
-    /// The base suspension length, in search steps.
-    pub(crate) suspension: u64,
-}
-
-impl Default for Guard {
-    fn default() -> Self {
-        Self {
-            active: true,
-            check_step: 0,
-            check_work: 0,
-            resume_step: 0,
-            suspensions: 0,
-            budget: GUARD_BUDGET,
-            interval: GUARD_INTERVAL,
-            suspension: GUARD_SUSPENSION,
-        }
-    }
-}
 
 /// The main struct of the search algorithm.
 ///
@@ -578,14 +464,8 @@ pub struct World {
     /// The counters of the search; see [`SearchStats`].
     ///
     /// They accumulate across calls to [`search`](World::search) and are not
-    /// serialized. Some counters also drive restarts or the cost guard.
+    /// serialized. The conflict count also drives restarts.
     pub(crate) search_stats: SearchStats,
-
-    /// The cost guard of the experimental machinery; see [`Guard`].
-    ///
-    /// The guard is heuristic state: it is not serialized, and a loaded world
-    /// starts with the machinery active.
-    pub(crate) guard: Guard,
 }
 
 impl Drop for World {
@@ -697,7 +577,6 @@ impl World {
             reported_solutions: 0,
             status: Status::NotStarted,
             search_stats: SearchStats::default(),
-            guard: Guard::default(),
         };
         world.init(&rule_symmetry)?;
 
@@ -1385,7 +1264,7 @@ impl World {
         // The assignments of a lookahead probe are temporary, so the probes
         // do not touch the counters; this keeps them in sync with the real
         // trail.
-        if !PLAIN && self.config.nogood && !self.in_probe && self.guard.active {
+        if !PLAIN && self.config.nogood && !self.in_probe {
             let index = unsafe { self.cell_index(cell) } as u32;
             unsafe { self.nogood_after_set(index, state) };
         }
@@ -1558,7 +1437,7 @@ impl World {
 
         // Update the matched-literal counters of the nogood database. As in
         // [`set_cell`](World::set_cell), lookahead probes do not touch them.
-        if !PLAIN && self.config.nogood && !self.in_probe && self.guard.active {
+        if !PLAIN && self.config.nogood && !self.in_probe {
             let index = unsafe { self.cell_index(cell) } as u32;
             self.nogood_db.on_unset(index, state);
         }
@@ -1656,8 +1535,7 @@ impl World {
 
     /// Get the counters of the search.
     ///
-    /// See [`SearchStats`] for the counters that also control restarts and the
-    /// cost guard. The counters are not serialized.
+    /// See [`SearchStats`] for the counters. The counters are not serialized.
     #[inline]
     pub const fn search_stats(&self) -> &SearchStats {
         &self.search_stats
@@ -2764,31 +2642,6 @@ mod test {
     }
 
     #[test]
-    fn test_miri_pair_consistency() {
-        // Exercise the bounded pair check under Miri: it walks raw neighborhood
-        // pointers, clones descriptors, and builds explicit clause reasons.
-        let config = Config::new("B3/S23", 4, 4, 2)
-            .with_pair_consistency()
-            .with_nogood()
-            .with_backjump();
-        let mut world = World::new(config).unwrap();
-        world.search(None);
-        assert_eq!(world.status(), Status::Solved);
-        assert!(
-            world.search_stats().pair_consistency_deductions
-                + world.search_stats().pair_consistency_conflicts
-                > 0
-        );
-
-        let config = Config::new("B3/S23", 4, 4, 2)
-            .with_max_population(1)
-            .with_pair_consistency();
-        let mut world = World::new(config).unwrap();
-        world.search(None);
-        assert_eq!(world.status(), Status::NoSolution);
-    }
-
-    #[test]
     fn test_miri_activity() {
         // Exercise activity-based branching under Miri: the window selection
         // walks the raw `next` pointers, and the conflict paths bump and
@@ -3258,23 +3111,6 @@ mod test {
         while world.search(None) == Status::Solved {}
         assert_eq!(world.status(), Status::NoSolution);
         assert_eq!(world.search_stats().restarts, restarts);
-    }
-
-    #[test]
-    fn test_restart_deferred_while_guard_suspended() {
-        // A restart without active learned clauses would re-enter the same
-        // path, so the guard suspension also defers restarts.
-        let config = Config::new("B3/S23", 4, 4, 2)
-            .with_max_population(1)
-            .with_restart()
-            .with_nogood_guard()
-            .with_restart_interval(1);
-        let mut world = World::new(config).unwrap();
-        world.guard.active = false;
-        world.guard.resume_step = u64::MAX;
-        world.search(None);
-        assert_eq!(world.status(), Status::NoSolution);
-        assert_eq!(world.search_stats().restarts, 0);
     }
 
     #[test]
@@ -3754,128 +3590,6 @@ mod test {
     }
 
     #[test]
-    fn test_pair_consistency_rejects_generations() {
-        assert!(matches!(
-            World::new(Config::new("3457/357/5", 3, 3, 1).with_pair_consistency()),
-            Err(ConfigError::PairConsistencyUnsupported)
-        ));
-        assert!(World::new(Config::new("B3/S23", 3, 3, 2).with_pair_consistency()).is_ok());
-    }
-
-    #[test]
-    fn test_pair_consistency_finds_solution() {
-        for config in [
-            Config::new("B3/S23", 5, 5, 2).with_pair_consistency(),
-            Config::new("B2a/S12", 3, 3, 1).with_pair_consistency(),
-            Config::new("B2o/S23oH", 4, 4, 2).with_pair_consistency(),
-            Config::new("B026/S1", 4, 4, 2).with_pair_consistency(),
-            Config::new("R3,C2,S2,B3,N+", 3, 3, 1).with_pair_consistency(),
-        ] {
-            let mut world = World::new(config).unwrap();
-            world.search(None);
-            assert_eq!(world.status(), Status::Solved);
-        }
-    }
-
-    #[test]
-    fn test_pair_consistency_enumerates_same_solutions() {
-        for config in [
-            Config::new("B3/S23", 3, 3, 2),
-            Config::new("B3/S23", 4, 4, 2),
-            Config::new("B2a/S12", 3, 3, 1),
-            Config::new("B2o/S23oH", 4, 4, 2),
-            Config::new("B026/S1", 4, 4, 2),
-        ] {
-            assert_eq!(
-                count_solutions(&config),
-                count_solutions(&config.clone().with_pair_consistency()),
-                "pair consistency changes the solution count for {config:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_pair_consistency_with_learning_keeps_enumeration_counts() {
-        // Pair deductions use explicit clause antecedents, so the conflict
-        // analysis must produce the same number of solutions with and without
-        // the bounded consistency check.
-        for config in [
-            Config::new("B3/S23", 3, 3, 2),
-            Config::new("B3/S23", 4, 4, 2),
-            Config::new("B2a/S12", 3, 3, 1),
-            Config::new("B3/S23", 4, 4, 2).with_symmetry(Symmetry::D2H),
-        ] {
-            let expected = count_solutions(&config);
-            assert_eq!(
-                count_solutions(
-                    &config
-                        .clone()
-                        .with_pair_consistency()
-                        .with_nogood()
-                        .with_backjump()
-                ),
-                expected,
-                "pair consistency with learning changed the count for {config:?}"
-            );
-            assert_eq!(
-                count_solutions(&config.clone().with_pair_consistency().with_nogood()),
-                expected,
-                "pair consistency with chronological learning changed the count for {config:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn test_pair_consistency_with_conflict_options() {
-        for config in [
-            Config::new("B3/S23", 4, 4, 2)
-                .with_pair_consistency()
-                .with_backjump(),
-            Config::new("B3/S23", 4, 4, 2)
-                .with_pair_consistency()
-                .with_nogood(),
-            Config::new("B3/S23", 4, 4, 2)
-                .with_pair_consistency()
-                .with_nogood()
-                .with_backjump(),
-            Config::new("B3/S23", 4, 4, 2)
-                .with_pair_consistency()
-                .with_lookahead()
-                .with_activity(),
-        ] {
-            let mut world = World::new(config).unwrap();
-            world.search(None);
-            assert_eq!(world.status(), Status::Solved);
-        }
-    }
-
-    #[test]
-    fn test_pair_consistency_records_work() {
-        let mut world = World::new(Config::new("B3/S23", 7, 7, 2).with_pair_consistency()).unwrap();
-        assert_eq!(world.search(None), Status::Solved);
-        let stats = world.search_stats();
-        assert!(stats.pair_consistency_checks > 0);
-        assert!(
-            stats.pair_consistency_deductions + stats.pair_consistency_conflicts > 0,
-            "the pair consistency check never produced a fact"
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "serde")]
-    fn test_pair_consistency_round_trip_through_serde() {
-        let mut world = World::new(Config::new("B3/S23", 4, 4, 2).with_pair_consistency()).unwrap();
-        world.search(Some(1000));
-
-        let mut world2 = World::try_from(world.to_serde()).unwrap();
-        assert!(world2.config().pair_consistency);
-
-        world.search(None);
-        world2.search(None);
-        assert_eq!(world.status(), world2.status());
-    }
-
-    #[test]
     fn test_nogood_rejects_generations() {
         // The nogood database builds on the conflict analysis machinery, so
         // it is restricted to rules with 2 states as well.
@@ -3958,69 +3672,6 @@ mod test {
         let stats = world.nogood_stats().expect("nogood is enabled");
         assert!(stats.learned > 0, "no nogoods were learned");
         assert!(stats.fired > 0, "no nogood ever fired during propagation");
-    }
-
-    #[test]
-    fn test_guard_suspension_preserves_solutions() {
-        // Frequent suspension and resumption must preserve both the solution
-        // set and the number of times each solution is reported.
-        fn guarded_solutions(
-            config: &Config,
-        ) -> (std::collections::BTreeMap<String, usize>, u64, u64) {
-            let mut world = World::new(config.clone()).unwrap();
-            world.guard.budget = 0;
-            world.guard.interval = 1;
-            world.guard.suspension = 4;
-            let mut solutions = std::collections::BTreeMap::new();
-            while world.search(None) == Status::Solved {
-                *solutions.entry(world.rle(0, true)).or_insert(0) += 1;
-            }
-            (
-                solutions,
-                world.search_stats().guard_suspensions,
-                world.search_stats().guard_resumes,
-            )
-        }
-
-        let mut total_resumes = 0;
-        for config in [
-            Config::new("B3/S23", 3, 3, 2),
-            Config::new("B3/S23", 4, 4, 2),
-            Config::new("B2a/S12", 3, 3, 1),
-            Config::new("B026/S1", 3, 3, 2),
-            Config::new("R3,C2,S2,B3,N+", 3, 3, 1).with_symmetry(Symmetry::D2H),
-        ] {
-            // The guard bounds the machinery with both resumption policies:
-            // the chronological learning alone and the non-chronological
-            // combination.
-            for config in [
-                config.clone().with_nogood_guard(),
-                config.with_nogood_guard().with_backjump(),
-            ] {
-                let (guarded, suspensions, resumes) = guarded_solutions(&config);
-                total_resumes += resumes;
-                assert!(suspensions > 0, "the guard never suspended for {config:?}");
-                assert_eq!(
-                    solution_multiset(&config),
-                    guarded,
-                    "the cost guard changes enumeration for {config:?}"
-                );
-            }
-        }
-        assert!(total_resumes > 0, "the guard never resumed");
-    }
-
-    #[test]
-    fn test_guard_disabled_by_default() {
-        // With the opt-in flag off, the guard never suspends, even with a
-        // forced zero budget: the machinery always stays active.
-        let mut world = World::new(Config::new("B3/S23", 4, 4, 2).with_nogood()).unwrap();
-        world.guard.budget = 0;
-        world.guard.interval = 1;
-        world.guard.suspension = 4;
-        while world.search(None) == Status::Solved {}
-        assert_eq!(world.search_stats().guard_suspensions, 0);
-        assert_eq!(world.search_stats().guard_resumes, 0);
     }
 
     #[test]

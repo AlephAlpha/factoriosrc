@@ -50,10 +50,18 @@ doc:
 help: build
     {{ bin }} --help
 
-# Run the benchmark
+# Run the quick benchmark
 bench: build
     hyperfine --warmup 3 '{{ bin }} new --no-tui -r B3/S23 26 8 4 -y 1 -n a'
     hyperfine --warmup 3 '{{ bin }} new --no-tui -r 3457/357/5 20 16 7 -x 3 -s D2- -n a'
+
+# Run the canonical benchmark matrix with repeats and timeouts
+bench-canonical *ARGS: build
+    python3 scripts/bench.py --binary {{bin}} {{ARGS}}
+
+# Run a short local smoke test of the benchmark harness
+bench-smoke: build
+    python3 scripts/bench.py --binary {{bin}} --runs 1 --timeout-cap 10 --case c1 --case c7
 
 # Run the benchmark, comparing with rlifesrc
 bench-compare: build

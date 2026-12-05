@@ -3,92 +3,12 @@ use rand::RngExt;
 use crate::{
     cell::{Antecedent, LifeCell, Reason},
     config::NewState,
-    consistency::{self, PairCheck},
-    rule::{CellState, CheckResult, Implication, MAX_NEIGHBORHOOD_SIZE},
+    rule::{CellState, CheckResult, Implication},
     world::{ACTIVITY_WINDOW, Confl, RESTART_INTERVAL, RESTART_LIMIT, Status, World},
 };
 
 /// The maximum number of cells that a lookahead probe may set before it stops.
 const MAX_PROBE_DEDUCTIONS: usize = 256;
-
-/// The maximum number of same-generation neighbor descriptors considered at
-/// one fixed point of ordinary propagation.
-const MAX_PAIR_CANDIDATES: usize = 4;
-
-/// The maximum number of complete joint enumerations at one fixed point.
-///
-/// Pairs skipped by the size or sharing checks do not count: their screening
-/// is cheap compared with a joint enumeration.
-const MAX_PAIR_JOINS: usize = 1;
-
-/// The result of the bounded pair consistency check in a search step.
-enum PairStep {
-    /// No pair produced a conclusion, so the ordinary guess continues.
-    None,
-    /// A pair forced one cell, which has been assigned.
-    Deduced,
-    /// A pair found that the current partial assignment is contradictory.
-    Conflict(Confl),
-}
-
-/// Add a candidate peer descriptor to the bounded pair list.
-fn push_pair_candidate(
-    candidates: &mut [usize; MAX_PAIR_CANDIDATES],
-    len: &mut usize,
-    source_index: usize,
-    candidate_index: usize,
-) {
-    if candidate_index == source_index
-        || candidates[..*len].contains(&candidate_index)
-        || *len == MAX_PAIR_CANDIDATES
-    {
-        return;
-    }
-    candidates[*len] = candidate_index;
-    *len += 1;
-}
-
-/// Count the shared and private unknown cells of two descriptor scopes.
-///
-/// `unknown` is the de-duplicated unknown-cell list of the source scope. The
-/// returned pair is the number of those cells that also occur in `second` and
-/// the total unknown-cell union size. This is a cheap screening step before
-/// the full role table and joint enumeration are built.
-unsafe fn pair_overlap(second: &LifeCell, unknown: &[*const LifeCell]) -> (usize, usize) {
-    let mut seen = [std::ptr::null(); MAX_NEIGHBORHOOD_SIZE + 2];
-    let mut seen_len = 0;
-    let mut shared = 0;
-    let mut extra = 0;
-
-    macro_rules! visit {
-        ($cell:expr) => {{
-            let cell = $cell;
-            unsafe {
-                if (*cell).state().is_none() && !seen[..seen_len].contains(&cell) {
-                    seen[seen_len] = cell;
-                    seen_len += 1;
-                    if unknown.contains(&cell) {
-                        shared += 1;
-                    } else {
-                        extra += 1;
-                    }
-                }
-            }
-        }};
-    }
-
-    visit!(second as *const LifeCell);
-    if let Some(successor) = unsafe { second.successor.as_ref() } {
-        visit!(successor as *const LifeCell);
-    }
-    for neighbor in &second.neighborhood[..second.neighborhood_len] {
-        if let Some(neighbor) = unsafe { neighbor.as_ref() } {
-            visit!(neighbor as *const LifeCell);
-        }
-    }
-
-    (shared, unknown.len() + extra)
-}
 
 /// The result of a guess.
 enum GuessResult {
@@ -637,10 +557,6 @@ impl World {
     ///
     /// If a conflict is found, return the reason as an [`Err`].
     fn check_stack<const PLAIN: bool>(&mut self) -> Result<(), Confl> {
-        if !PLAIN && self.config.nogood_guard {
-            self.search_stats.queued_cells += (self.stack.len() - self.stack_index) as u64;
-        }
-
         while self.stack_index < self.stack.len() {
             unsafe {
                 let cell = &*self.stack[self.stack_index].0;
@@ -658,9 +574,6 @@ impl World {
     /// even if there are more cells to check.
     fn check_stack_with_cap(&mut self, cap: usize) -> Result<(), Confl> {
         let stack_len = self.stack.len();
-        if self.config.nogood_guard {
-            self.search_stats.queued_cells += (self.stack.len() - self.stack_index) as u64;
-        }
 
         while self.stack_index < self.stack.len() {
             if self.stack.len() - stack_len > cap {
@@ -675,219 +588,6 @@ impl World {
         }
 
         Ok(())
-    }
-
-    /// Run the bounded joint checks on descriptor pairs near the next branch
-    /// cell.
-    ///
-    /// This is called only after ordinary propagation has reached a fixed
-    /// point. It examines a small, deterministic set of descriptors adjacent
-    /// to the earliest unknown cell of the search chain. A deduction is
-    /// committed with a complete explicit clause antecedent, so conflict
-    /// analysis and nogood learning remain sound. A pair that is too large is
-    /// skipped without drawing a conclusion.
-    fn pair_consistency_step(&mut self) -> PairStep {
-        if !self.config.pair_consistency {
-            return PairStep::None;
-        }
-
-        let mut start = self.start;
-        while let Some(cell) = unsafe { start.as_ref() } {
-            if cell.state().is_some() {
-                start = cell.next;
-            } else {
-                break;
-            }
-        }
-        let Some(source) = (unsafe { start.as_ref() }) else {
-            return PairStep::None;
-        };
-        let source_ptr = source as *const LifeCell;
-        let source_index = unsafe { self.cell_index(source_ptr) };
-
-        // Every pair includes the whole scope of the source, so if that scope
-        // alone has more unknown cells than the pair limit, no pair can be
-        // eligible. This cheap check avoids collecting candidate scopes on the
-        // many early fixed points where the pair check would only be skipped.
-        let mut source_unknowns = [std::ptr::null(); consistency::PAIR_UNKNOWN_LIMIT + 1];
-        let mut source_unknown_len = 0;
-        unsafe {
-            let source_cells = std::iter::once(source_ptr)
-                .chain(
-                    source
-                        .successor
-                        .as_ref()
-                        .map(|cell| cell as *const LifeCell),
-                )
-                .chain(
-                    source.neighborhood[..source.neighborhood_len]
-                        .iter()
-                        .filter_map(|neighbor| neighbor.as_ref())
-                        .map(|neighbor| neighbor as *const LifeCell),
-                );
-            for cell in source_cells {
-                if (*cell).state().is_some() {
-                    continue;
-                }
-                if source_unknowns[..source_unknown_len].contains(&cell) {
-                    continue;
-                }
-                if source_unknown_len == consistency::PAIR_UNKNOWN_LIMIT {
-                    return PairStep::None;
-                }
-                source_unknowns[source_unknown_len] = cell;
-                source_unknown_len += 1;
-            }
-        }
-
-        // A temporal predecessor/successor normally shares only the source
-        // cell with the source scope, so it can never pass the shared >= 2
-        // check. Only same-generation neighbors are considered.
-        if source_unknown_len < 2 {
-            return PairStep::None;
-        }
-
-        let mut candidates = [usize::MAX; MAX_PAIR_CANDIDATES];
-        let mut candidate_len = 0;
-        unsafe {
-            for neighbor in &source.neighborhood[..source.neighborhood_len] {
-                if let Some(neighbor) = neighbor.as_ref() {
-                    let index = self.cell_index(neighbor as *const LifeCell);
-                    push_pair_candidate(&mut candidates, &mut candidate_len, source_index, index);
-                }
-            }
-        }
-
-        // Screen on the exact shared/union counts before constructing the
-        // role tables and enumerating. The first candidate decides whether
-        // screening pays off: if it is ineligible, screen the remaining
-        // candidates as well; if it is already eligible, keep the normal order
-        // and avoid extra scans when most candidates will pass anyway.
-        let mut eligible = [usize::MAX; MAX_PAIR_CANDIDATES];
-        let mut eligible_len = 0;
-        if candidate_len > 0 {
-            let first_index = candidates[0];
-            let first = unsafe { self.cell_by_index(first_index as u32) };
-            let (shared, union) =
-                unsafe { pair_overlap(&*first, &source_unknowns[..source_unknown_len]) };
-            let first_eligible = shared >= 2 && union <= consistency::PAIR_UNKNOWN_LIMIT;
-            if first_eligible {
-                eligible[..candidate_len].copy_from_slice(&candidates[..candidate_len]);
-                eligible_len = candidate_len;
-            } else {
-                for &candidate_index in &candidates[1..candidate_len] {
-                    let candidate = unsafe { self.cell_by_index(candidate_index as u32) };
-                    let (shared, union) = unsafe {
-                        pair_overlap(&*candidate, &source_unknowns[..source_unknown_len])
-                    };
-                    if shared >= 2 && union <= consistency::PAIR_UNKNOWN_LIMIT {
-                        eligible[eligible_len] = candidate_index;
-                        eligible_len += 1;
-                    }
-                }
-            }
-        }
-        let mut joins = 0;
-        for &candidate_index in &eligible[..eligible_len] {
-            let candidate = unsafe { self.cell_by_index(candidate_index as u32) };
-            let result = unsafe { consistency::check_pair(&self.rule, source, &*candidate) };
-            self.search_stats.pair_consistency_checks += 1;
-
-            if result.assignments > 0 {
-                joins += 1;
-            }
-
-            match result.outcome {
-                PairCheck::TooFewShared | PairCheck::TooManyUnknowns => {}
-                PairCheck::NoNewFact => {}
-                PairCheck::Conflict => {
-                    self.search_stats.pair_consistency_conflicts += 1;
-                    return PairStep::Conflict(Confl::RulePair(source_ptr, candidate));
-                }
-                PairCheck::Deduced { target, state } => {
-                    self.search_stats.pair_consistency_deductions += 1;
-                    let antecedent = unsafe { self.pair_antecedent(source_ptr, candidate, target) };
-                    unsafe {
-                        self.set_cell::<false>(&*target, state, Reason::Deduced, antecedent, false);
-                    }
-                    return PairStep::Deduced;
-                }
-            }
-
-            if joins >= MAX_PAIR_JOINS {
-                break;
-            }
-        }
-
-        PairStep::None
-    }
-
-    /// Build the explicit antecedent of a bounded pair deduction.
-    ///
-    /// The antecedent contains every cell that was known in either descriptor
-    /// when the joint check ran, except the deduced cell itself. The pair
-    /// check is exact, so these known inputs together with the two transition
-    /// constraints are a complete explanation of the deduction.
-    ///
-    /// # Safety
-    ///
-    /// The source cells and the target must belong to the same world as
-    /// `self`.
-    unsafe fn pair_antecedent(
-        &mut self,
-        first: *const LifeCell,
-        second: *const LifeCell,
-        target: *const LifeCell,
-    ) -> Option<Antecedent> {
-        if !self.config.analysis_enabled() {
-            return None;
-        }
-
-        let mut literals = Vec::new();
-        unsafe {
-            self.pair_descriptor_literals(first, second, target, self.stack.len(), &mut literals);
-        }
-
-        self.clause_scratch.clear();
-        for &cell in &literals {
-            let pos = unsafe { self.cell_pos[self.cell_index(cell)] };
-            self.clause_scratch.push((cell, pos));
-        }
-        Some(Self::push_clause_reason(
-            &mut self.reason_arena,
-            &mut self.reason_arena_live,
-            &self.clause_scratch,
-        ))
-    }
-
-    /// Collect the known cells of two descriptors, without duplicate cells.
-    ///
-    /// The `before` filter and the `exclude` target have the same meaning as
-    /// in [`descriptor_literals`](World::descriptor_literals).
-    ///
-    /// # Safety
-    ///
-    /// The source cells must belong to the same world as `self`.
-    unsafe fn pair_descriptor_literals(
-        &self,
-        first: *const LifeCell,
-        second: *const LifeCell,
-        exclude: *const LifeCell,
-        before: usize,
-        literals: &mut Vec<*const LifeCell>,
-    ) {
-        literals.clear();
-        let mut part = Vec::new();
-        for source in [first, second] {
-            unsafe {
-                self.descriptor_literals(&*source, exclude, before, &mut part);
-            }
-            for &cell in &part {
-                if !literals.contains(&cell) {
-                    literals.push(cell);
-                }
-            }
-        }
     }
 
     /// Backtrack to the last cell whose state was chosen as a guess,
@@ -977,7 +677,7 @@ impl World {
                             // The cell itself has been unset, so the query
                             // sees exactly the context that the flipped
                             // assignment would live in.
-                            if !PLAIN && self.config.nogood && self.guard.active {
+                            if !PLAIN && self.config.nogood {
                                 let index = self.cell_index(cell) as u32;
                                 // Read the cell states through a copy of the
                                 // cells pointer, so that the closure does not
@@ -1088,12 +788,6 @@ impl World {
         // is above the tightened bound, so re-entering its branch cannot
         // report a duplicate.
         if self.reported_solutions > 0 && !self.config.reduce_max_population {
-            return false;
-        }
-
-        // A suspended machinery would make a deterministic restart repeat the
-        // same path without learned clauses to prune it.
-        if self.config.nogood_guard && !self.guard.active {
             return false;
         }
 
@@ -1408,119 +1102,21 @@ impl World {
         }
     }
 
-    /// The machinery work counter of the cost guard.
-    ///
-    /// It sums the propagation re-checks after a backjump, the descriptor
-    /// cells scanned by conflict analysis, and the index bucket updates of
-    /// the nogood database: the work that exists only because the
-    /// experimental machinery is enabled.
-    #[inline]
-    const fn machinery_work(&self) -> u64 {
-        self.search_stats.queued_cells
-            + self.search_stats.analysis_scanned
-            + self.nogood_db.stats().bucket_updates
-    }
-
-    /// Evaluate the cost guard and suspend or resume the machinery.
-    ///
-    /// The guard is opt-in via [`Config::nogood_guard`](crate::Config::nogood_guard);
-    /// without it the machinery always stays active and this is a no-op. With
-    /// it, the guard measures the machinery work over the last
-    /// `GUARD_INTERVAL` search steps and suspends the machinery when the work
-    /// exceeds the budget; a suspended machinery is re-probed after an
-    /// exponentially growing cooldown.
-    fn guard_check(&mut self) {
-        if !self.config.nogood_guard {
-            return;
-        }
-
-        let steps = self.search_stats.steps;
-        if self.guard.active {
-            let interval = steps - self.guard.check_step;
-            if interval < self.guard.interval {
-                return;
-            }
-            let work = self.machinery_work() - self.guard.check_work;
-            if work > self.guard.budget.saturating_mul(interval) {
-                self.suspend_machinery();
-            } else {
-                // A clean interval decays the backoff, so the machinery is
-                // re-probed sooner when it has been cheap.
-                self.guard.suspensions = self.guard.suspensions.saturating_sub(1);
-                self.guard.check_step = steps;
-                self.guard.check_work = self.machinery_work();
-            }
-        } else if steps >= self.guard.resume_step {
-            self.resume_machinery();
-        }
-    }
-
-    /// Suspend the conflict analysis and the nogood database.
-    ///
-    /// The search then behaves like the plain chronological search: conflicts
-    /// backtrack without analysis, and the database neither propagates nor
-    /// learns. The database keeps its entries; its counters are rebuilt by
-    /// [`resume_machinery`](World::resume_machinery) before it is used again.
-    fn suspend_machinery(&mut self) {
-        self.guard.active = false;
-        self.guard.suspensions = self.guard.suspensions.saturating_add(1);
-        self.search_stats.guard_suspensions += 1;
-        let backoff = self.guard.suspensions.min(crate::world::GUARD_MAX_BACKOFF);
-        self.guard.resume_step = self
-            .search_stats
-            .steps
-            .saturating_add(self.guard.suspension << backoff);
-        self.pending_nogood_confl = None;
-        self.nogood_db.set_active(false);
-    }
-
-    /// Re-enable the machinery after a suspension.
-    ///
-    /// The nogood counters were not maintained while the database was
-    /// suspended, so they are rebuilt from the world state before propagation
-    /// resumes.
-    fn resume_machinery(&mut self) {
-        self.guard.active = true;
-        self.search_stats.guard_resumes += 1;
-        self.guard.check_step = self.search_stats.steps;
-        self.guard.check_work = self.machinery_work();
-        if self.config.nogood {
-            let cells = self.cells_ptr as *const LifeCell;
-            let mut state_of = |i: u32| unsafe { (*cells.add(i as usize)).state() };
-            self.nogood_db.resync(&mut state_of);
-        }
-        self.nogood_db.set_active(true);
-    }
-
     /// One step of the search.
     ///
     /// `PLAIN` removes every experimental hook at compile time. Both variants
     /// share the same source, so the default path stays close to the original
     /// chronological search without duplicating its logic.
     fn step_impl<const PLAIN: bool>(&mut self) -> Status {
-        if !PLAIN {
-            self.guard_check();
-        }
-
         match self.check_stack::<PLAIN>() {
-            Ok(()) => {
-                if !PLAIN {
-                    match self.pair_consistency_step() {
-                        PairStep::Deduced => return Status::Running,
-                        PairStep::Conflict(confl) => return self.handle_conflict(confl),
-                        PairStep::None => {}
-                    }
+            Ok(()) => match self.guess::<PLAIN>() {
+                GuessResult::Guessed => Status::Running,
+                GuessResult::Solved => Status::Solved,
+                GuessResult::Conflict => {
+                    self.search_stats.conflicts += 1;
+                    self.backtrack_impl::<PLAIN>()
                 }
-
-                match self.guess::<PLAIN>() {
-                    GuessResult::Guessed => Status::Running,
-                    GuessResult::Solved => Status::Solved,
-                    GuessResult::Conflict => {
-                        self.search_stats.conflicts += 1;
-                        self.backtrack_impl::<PLAIN>()
-                    }
-                }
-            }
+            },
             Err(confl) => {
                 if PLAIN {
                     self.search_stats.conflicts += 1;
@@ -1534,13 +1130,12 @@ impl World {
 
     /// Handle a conflict by conflict analysis or chronological backtracking.
     ///
-    /// This is shared by the ordinary propagation conflicts and the conflicts
-    /// found by the pair consistency check.
+    /// This is shared by the ordinary propagation and lookahead conflicts.
     fn handle_conflict(&mut self, confl: Confl) -> Status {
         self.search_stats.conflicts += 1;
         match confl {
-            Confl::Rule(_) | Confl::RulePair(_, _) | Confl::Symmetry(_, _) | Confl::Nogood(_)
-                if self.config.analysis_enabled() && self.guard.active =>
+            Confl::Rule(_) | Confl::Symmetry(_, _) | Confl::Nogood(_)
+                if self.config.analysis_enabled() =>
             {
                 self.analyze(confl)
             }
@@ -1566,16 +1161,12 @@ impl World {
         match confl {
             // Safety: the cells of a conflict are in the same world as `self`.
             Confl::Rule(source) => unsafe { self.bump_activity(source) },
-            Confl::RulePair(first, second) => unsafe {
-                self.bump_activity(first);
-                self.bump_activity(second);
-            },
             Confl::Symmetry(cell, symmetry) => unsafe {
                 self.bump_activity(cell);
                 self.bump_activity(symmetry);
             },
             // A `Nogood` conflict is always analyzed when it occurs, because
-            // the database is only active when the conflict analysis machinery
+            // the database is only enabled when the conflict analysis machinery
             // is enabled. It is therefore not handled here.
             Confl::Nogood(_) | Confl::Global => {}
         }
@@ -1693,23 +1284,10 @@ impl World {
         match confl {
             Confl::Rule(source) => unsafe {
                 self.descriptor_literals(&*source, std::ptr::null(), usize::MAX, &mut literals);
-                self.search_stats.analysis_scanned += (*source).neighborhood_len as u64 + 2;
-            },
-            Confl::RulePair(first, second) => unsafe {
-                self.pair_descriptor_literals(
-                    first,
-                    second,
-                    std::ptr::null(),
-                    usize::MAX,
-                    &mut literals,
-                );
-                self.search_stats.analysis_scanned +=
-                    (*first).neighborhood_len as u64 + (*second).neighborhood_len as u64 + 4;
             },
             Confl::Symmetry(cell, symmetry) => {
                 literals.push(cell);
                 literals.push(symmetry);
-                self.search_stats.analysis_scanned += 1;
             }
             Confl::Nogood(id) => unsafe {
                 // Every cell of the nogood holds its recorded state; those
@@ -2076,15 +1654,7 @@ impl World {
         literals: &mut Vec<*const LifeCell>,
     ) -> bool {
         literals.clear();
-        let scanned = match &antecedent {
-            Some(Antecedent::Descriptor(source)) => unsafe {
-                (*(*source)).neighborhood_len as u64 + 2
-            },
-            Some(Antecedent::Symmetry(_)) => 1,
-            Some(Antecedent::Clause { len, .. }) => u64::from(*len),
-            None => 0,
-        };
-        let result = match antecedent {
+        match antecedent {
             Some(Antecedent::Descriptor(source)) => unsafe {
                 self.descriptor_literals(&*source, cell, position, literals);
                 true
@@ -2114,9 +1684,7 @@ impl World {
                 true
             }
             None => true,
-        };
-        self.search_stats.analysis_scanned += scanned;
-        result
+        }
     }
 
     /// When a pattern is found, check that its period is correct.

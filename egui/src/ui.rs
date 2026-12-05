@@ -783,11 +783,6 @@ impl App {
                                 ui.checkbox(&mut config.lookahead, "");
                                 ui.end_row();
 
-                                ui.label("pair consistency")
-                                    .on_hover_text(ConfigHelpField::PairConsistency.short_help());
-                                ui.checkbox(&mut config.pair_consistency, "");
-                                ui.end_row();
-
                                 ui.label("backjump")
                                     .on_hover_text(ConfigHelpField::Backjump.short_help());
                                 ui.checkbox(&mut config.backjump, "");
@@ -815,17 +810,6 @@ impl App {
                                         DragValue::new(capacity).speed(1).range(1..=usize::MAX),
                                     );
                                 });
-                                ui.end_row();
-
-                                ui.label("nogood guard")
-                                    .on_hover_text(ConfigHelpField::NogoodGuard.short_help());
-                                if ui.checkbox(&mut config.nogood_guard, "").changed()
-                                    && config.nogood_guard
-                                {
-                                    // The guard enables the nogood database in
-                                    // `Config::check`; keep the form in sync.
-                                    config.nogood = true;
-                                }
                                 ui.end_row();
 
                                 ui.label("activity")

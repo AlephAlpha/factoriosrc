@@ -61,11 +61,9 @@ pub enum ConfigField {
     NewState,
     PhaseSaving,
     Lookahead,
-    PairConsistency,
     Backjump,
     Nogood,
     NogoodCapacity,
-    NogoodGuard,
     Activity,
     Restart,
     RestartInterval,
@@ -103,11 +101,9 @@ impl ConfigField {
             Self::ExportResults,
             Self::PhaseSaving,
             Self::Lookahead,
-            Self::PairConsistency,
             Self::Backjump,
             Self::Nogood,
             Self::NogoodCapacity,
-            Self::NogoodGuard,
             Self::Activity,
             Self::Restart,
             Self::RestartInterval,
@@ -131,11 +127,9 @@ impl ConfigField {
             Self::NewState => "New state",
             Self::PhaseSaving => "Phase saving",
             Self::Lookahead => "Lookahead",
-            Self::PairConsistency => "Pair consistency",
             Self::Backjump => "Backjump",
             Self::Nogood => "Nogood",
             Self::NogoodCapacity => "Nogood cap",
-            Self::NogoodGuard => "Nogood guard",
             Self::Activity => "Activity",
             Self::Restart => "Restart",
             Self::RestartInterval => "Restart int",
@@ -176,7 +170,6 @@ impl ConfigField {
                 | Self::NewState
                 | Self::PhaseSaving
                 | Self::Lookahead
-                | Self::PairConsistency
                 | Self::Backjump
                 | Self::Nogood
                 | Self::Activity
@@ -198,11 +191,9 @@ impl ConfigField {
             self,
             Self::PhaseSaving
                 | Self::Lookahead
-                | Self::PairConsistency
                 | Self::Backjump
                 | Self::Nogood
                 | Self::NogoodCapacity
-                | Self::NogoodGuard
                 | Self::Activity
                 | Self::Restart
                 | Self::RestartInterval
@@ -278,13 +269,11 @@ impl ConfigState {
             ConfigField::NewState => cfg.new_state.to_string(),
             ConfigField::PhaseSaving => cfg.phase_saving.to_string(),
             ConfigField::Lookahead => cfg.lookahead.to_string(),
-            ConfigField::PairConsistency => cfg.pair_consistency.to_string(),
             ConfigField::Backjump => cfg.backjump.to_string(),
             ConfigField::Nogood => cfg.nogood.to_string(),
             ConfigField::NogoodCapacity => {
                 cfg.nogood_capacity.map_or(String::new(), |c| c.to_string())
             }
-            ConfigField::NogoodGuard => cfg.nogood_guard.to_string(),
             ConfigField::Activity => cfg.activity.to_string(),
             ConfigField::Restart => cfg.restart.to_string(),
             ConfigField::RestartInterval => cfg
@@ -511,22 +500,11 @@ impl ConfigState {
             ConfigField::Lookahead => {
                 self.working_config.lookahead = !self.working_config.lookahead;
             }
-            ConfigField::PairConsistency => {
-                self.working_config.pair_consistency = !self.working_config.pair_consistency;
-            }
             ConfigField::Backjump => {
                 self.working_config.backjump = !self.working_config.backjump;
             }
             ConfigField::Nogood => {
                 self.working_config.nogood = !self.working_config.nogood;
-            }
-            ConfigField::NogoodGuard => {
-                self.working_config.nogood_guard = !self.working_config.nogood_guard;
-                // The guard enables the nogood database in `Config::check`;
-                // keep the form in sync when it is toggled on.
-                if self.working_config.nogood_guard {
-                    self.working_config.nogood = true;
-                }
             }
             ConfigField::Activity => {
                 self.working_config.activity = !self.working_config.activity;
@@ -1867,12 +1845,8 @@ mod tests {
             position(ConfigField::PhaseSaving) + 1
         );
         assert_eq!(
-            position(ConfigField::PairConsistency),
-            position(ConfigField::Lookahead) + 1
-        );
-        assert_eq!(
             position(ConfigField::Backjump),
-            position(ConfigField::PairConsistency) + 1
+            position(ConfigField::Lookahead) + 1
         );
         assert_eq!(
             position(ConfigField::Nogood),
@@ -1883,12 +1857,8 @@ mod tests {
             position(ConfigField::Nogood) + 1
         );
         assert_eq!(
-            position(ConfigField::NogoodGuard),
-            position(ConfigField::NogoodCapacity) + 1
-        );
-        assert_eq!(
             position(ConfigField::Activity),
-            position(ConfigField::NogoodGuard) + 1
+            position(ConfigField::NogoodCapacity) + 1
         );
         // The group sits at the end of the form, right before the buttons, so
         // no other field can be mistaken for part of it.
@@ -1913,25 +1883,14 @@ mod tests {
                 position(ConfigField::ExportResults),
                 position(ConfigField::PhaseSaving),
                 position(ConfigField::Lookahead),
-                position(ConfigField::PairConsistency),
                 position(ConfigField::Backjump),
                 position(ConfigField::Nogood),
                 position(ConfigField::NogoodCapacity),
-                position(ConfigField::NogoodGuard),
                 position(ConfigField::Activity),
             )
         };
-        let (
-            export,
-            phase_saving,
-            lookahead,
-            pair_consistency,
-            backjump,
-            nogood,
-            nogood_capacity,
-            nogood_guard,
-            activity,
-        ) = field_positions;
+        let (export, phase_saving, lookahead, backjump, nogood, nogood_capacity, activity) =
+            field_positions;
 
         // The caption (a blank line plus the title) is inserted between them:
         // two extra lines plus the field's own line.
@@ -1940,12 +1899,10 @@ mod tests {
 
         // The rest of the run is contiguous: no extra lines inside the group.
         assert_eq!(before[lookahead], before[phase_saving] + 1);
-        assert_eq!(before[pair_consistency], before[lookahead] + 1);
-        assert_eq!(before[backjump], before[pair_consistency] + 1);
+        assert_eq!(before[backjump], before[lookahead] + 1);
         assert_eq!(before[nogood], before[backjump] + 1);
         assert_eq!(before[nogood_capacity], before[nogood] + 1);
-        assert_eq!(before[nogood_guard], before[nogood_capacity] + 1);
-        assert_eq!(before[activity], before[nogood_guard] + 1);
+        assert_eq!(before[activity], before[nogood_capacity] + 1);
 
         // No caption appears when the experimental fields are removed.
         if let Some(state) = app.config_state.as_mut() {
@@ -2054,6 +2011,21 @@ mod tests {
         let json = serde_json::to_string(&value).unwrap();
         let loaded: App = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.export, None);
+    }
+
+    #[test]
+    fn app_deserializes_old_save_with_removed_experimental_fields() {
+        let app = test_app();
+        let json = serde_json::to_string(&app).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let config = value["world"]["config"]
+            .as_object_mut()
+            .expect("serialized world should contain a config object");
+        config.insert("pair_consistency".to_string(), serde_json::json!(true));
+        config.insert("nogood_guard".to_string(), serde_json::json!(true));
+        let json = serde_json::to_string(&value).unwrap();
+        let loaded: App = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.world.config().width, app.world.config().width);
     }
 
     #[test]
