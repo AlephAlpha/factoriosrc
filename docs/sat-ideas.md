@@ -1,7 +1,7 @@
 # SAT-Inspired Search in factoriosrc
 
 > **Scope.** This note records the SAT-inspired search mechanisms that were
-> kept after the consolidation, their correctness boundaries, and one archived
+> kept after the consolidation, their correctness boundaries, and one canonical
 > benchmark snapshot. The SAT exploration is closed: the cost guard and pair
 > consistency were removed. It is not a SAT-solver survey. `Config::check()`
 > and the implementation are the source of truth.
@@ -37,7 +37,7 @@ the consolidation. Their implementation and measurements remain available at
 the `sat-final` tag, but they are not part of the current configuration.
 
 **Status terms.** *Implemented* means a code path exists, not that it is
-faster. *Measured* refers only to the archived table below. *Rejected* means a
+faster. *Measured* refers only to the canonical table below. *Rejected* means a
 prototype was measured and removed. Older capacity measurements and the LLS
 comparison are historical material, not current benchmark results.
 
@@ -201,17 +201,18 @@ universal replacement for the plain search.
 | --- | --- | --- |
 | Phase saving | Retained, opt-in. | Small implementation, useful on several first-solution and enumeration workloads. |
 | Lookahead | Retained, opt-in. | Expensive in some searches, but exceptionally effective on shallow large worlds. |
-| Activity | Retained, opt-in. | Localized branching change; activity plus nogood is the fastest measured minimization mode. |
-| Nogood learning | Retained, opt-in. | Strongest general learning experiment, especially for enumeration and minimization. |
+| Activity | Retained, opt-in. | Localized branching change; the fastest measured minimization mode and the best partner for nogoods on `c6`. |
+| Nogood learning | Retained, opt-in. | Strongest general learning experiment, especially for enumeration and minimization; the learning modes time out on `c4`. |
 | Backjumping | Retained, opt-in with nogoods. | The combination is decisive on the large period-1 case; standalone backjumping is usually poor. |
-| Restarts | Retained, opt-in pending a new benchmark. | `--restart --phase-saving` wins on `c5`, but other restart combinations are unstable. |
+| Restarts | Retained, opt-in; removal candidate. | `--restart --phase-saving` wins `c5`, but standalone restarts are negligible except on `c2` and far slower on minimization. |
 | Cost guard | Removed. | It limited some pathological costs but failed badly on others and added scheduling complexity. |
 | Pair consistency | Removed. | It was the most isolated and unsafe-heavy experiment, with overhead on most hard rows. |
 
 The removed mechanisms remain in the `sat-final` tag for reference. The
 const-generic plain path and the remaining diagnostics are independent of
-those removals. A unified canonical rerun on the benchmark machine is still
-pending; do not treat the archived snapshot below as a current comparison.
+those removals. The canonical rerun below supersedes the earlier
+pre-consolidation snapshot; restart remains implemented only because the
+removal decision is still open.
 
 ## Rejected Prototypes
 
@@ -246,9 +247,11 @@ reopen search-theory work and are not planned now. Start with a differential
 correctness test and a small benchmark before adding a permanent option.
 
 1. **Automatic per-workload strategy selection.** Use a short deterministic
-   probe to choose among plain, phase saving, activity plus nogood, and restart
-   plus phase saving. The measured wins are complementary; choosing one global
-   flag wastes that diversity. A portfolio frontend is a simpler first step.
+   probe to choose among plain, phase saving, activity, and activity plus
+   nogood. The measured wins are complementary; choosing one global flag
+   wastes that diversity. Restart plus phase saving adds only the `c5` niche
+   while remaining a removal candidate. A portfolio frontend is a simpler
+   first step.
 2. **Population-bound-aware learning.** Current nogoods explain rule conflicts,
    not `Confl::Global`. Derive valid lower bounds or bound-sensitive reasons
    from population conflicts, with explicit handling of the changing bound in
@@ -332,88 +335,90 @@ python3 scripts/bench.py \
   --include-legacy --label before-sat-final --runs 3
 ```
 
-## Archived Pre-Consolidation Benchmark
+## Canonical Benchmark
 
-This snapshot predates the removal of `--nogood-guard` and
-`--pair-consistency`. It is kept only as historical evidence for the
-consolidation decisions; it is not a current comparison. A unified rerun with
-`scripts/bench.py` on the benchmark machine is pending.
-
-Measured on 2026-11-27 and 2026-11-28 with `cargo build --release` at commit
-`805a973f867d57395a27999e87de6493cc0b08a5`. The three `main` cells use
-`656859df6de927d844c9f3f5b19dd0f4caf4910c` as a pre-experiment baseline.
-The environment was Linux x86-64, an Intel i9-12900KS (24 threads), and 31 GiB
-RAM. These are single runs with up to six concurrent single-threaded
-processes, not repeated or isolated timing medians.
+Measured on 2026-12-05 and 2026-12-06 (UTC) with `cargo build --release` at
+commit `6fdee2d8e17e0ed2a075c2e058cd15264e908d02`, using
+`just bench-canonical --runs 3`. The only difference from that commit was the
+documentation-only `AGENTS.md` change; no source, benchmark case, or mode
+definition changed. The environment was Linux x86-64, an Intel i9-12900KS
+(24 threads), 31 GiB RAM, and rustc 1.100.1. The driver ran three sequential
+runs per cell, and the table reports the median internal `elapsed_secs`.
 
 Each cell runs
 `target/release/factoriosrc-tui new --no-tui --format json --step 100000 <case> <options>`
 and reports the program's `elapsed_secs` at its stopping condition. The 10th
 solution and exhaustion rows add `--no-stop`. Per-cell timeouts are 120 s by
 default, 30 s for `c2`, 60 s for `c3`, 180 s for `c4`, and 300 s for
-minimization; plain minimization has a 60 s cap, and guarded `c6` has a 30 s
-cap. `> N s` marks a timeout. `N/A` is rejected by `Config::check()`; `—` was
-not selected for this sparse recurring matrix. Omissions avoid repeatedly
-measuring combinations already known to be dominated or very expensive; they
-are not claims about unmeasured cells.
+minimization; plain minimization has a 60 s cap. `> N s` marks a timeout.
+`N/A` is rejected by `Config::check()`. The Generations case is omitted from
+the combinations table because `--activity --nogood` and both restart modes
+require two-state rules.
 
-The 10th-solution cells all reported 10 solutions, and every completed
-exhaustion cell reported 9,537. Completed minimization modes are checked for
-the same record-low population rather than the population in the final
-backtracked `NoSolution` state. Step counts and the remaining compact
+All completed repeats produced identical status, step count, and solution
+count; only wall time varied. The 10th-solution cells all reported 10
+solutions, and every completed exhaustion cell reported 9,537. Completed
+minimization modes are checked for the same record-low population rather than
+the population in the final backtracked `NoSolution` state. Every completed
+minimization mode reached population 3; plain minimization timed out before
+finding a comparable solution. Step counts and the remaining compact
 statistics are available in the JSON output.
 
 ### Core Options
 
-| Case | Stop | `main` plain | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood-guard` | `--pair-consistency` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First | 1.16 s | 1.12 s | 3.95 s | 6.40 s | 1.58 s | 38.6 s | 1.61 s | 1.42 s | 1.70 s |
-| `B3/S23 64 64 1 -n a` | First | — | > 30 s | 2.06 s | 0.049 s | 0.020 s | 0.015 s | 5.97 s | 5.94 s | — |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 2.05 s | 2.07 s | 3.33 s | N/A | 2.58 s | N/A | N/A | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | — | 65.9 s | 14.4 s | 35.4 s | 65.3 s | — | > 180 s | 79.6 s | — |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.96 s | 3.83 s | 3.55 s | 4.17 s | 2.70 s | — | 8.02 s | 4.55 s | 5.04 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | — | 5.11 s | 0.96 s | — | 2.16 s | — | 0.28 s | > 30 s | 11.9 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | — | 0.60 s | 0.70 s | 1.11 s | 0.69 s | 2.32 s | 1.91 s | 0.76 s | 0.93 s |
+| Case | Stop | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood --backjump` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `B3/S23 26 8 4 -y 1 -n a` | First | 1.127 s | 3.901 s | 6.367 s | 1.527 s | 40.84 s | 1.602 s | 2.825 s |
+| `B3/S23 64 64 1 -n a` | First | > 30 s | 1.960 s | 0.056 s | 0.021 s | 0.023 s | 5.949 s | 0.0076 s |
+| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 2.036 s | 3.251 s | N/A | 2.500 s | N/A | N/A | N/A |
+| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | 64.71 s | 14.22 s | 34.71 s | 61.78 s | > 180 s | > 180 s | > 180 s |
+| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.911 s | 3.494 s | 4.222 s | 2.605 s | > 120 s | 7.859 s | 15.08 s |
+| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 5.069 s | 0.909 s | 107.2 s | 2.107 s | > 120 s | 0.263 s | 0.408 s |
+| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 0.580 s | 0.676 s | 1.082 s | 0.661 s | 2.331 s | 1.863 s | 2.110 s |
+| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 43.47 s | 48.90 s | 10.26 s | 45.91 s | 15.77 s | 150.1 s |
 
 ### Combinations
 
-| Case | Stop | `--nogood --backjump` | `--activity --nogood` | `--restart` | `--restart --phase-saving` | `--pair-consistency --nogood` | `--pair-consistency --nogood --backjump` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First | 2.77 s | — | — | 5.83 s | 1.72 s | — |
-| `B3/S23 64 64 1 -n a` | First | 0.0036 s | — | — | 0.0060 s | — | — |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | — | — | > 180 s | 20.3 s | — | — |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 15.1 s | 4.55 s | 8.26 s | 1.42 s | 8.28 s | — |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 0.41 s | 0.067 s | 1.02 s | 0.68 s | 0.15 s | 0.21 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 2.15 s | 2.09 s | 1.92 s | 1.91 s | 1.99 s | 2.15 s |
-
-### Minimization
-
-| Case | Stop | Plain | `--phase-saving` | `--nogood` | `--nogood --backjump` | `--activity --nogood` | `--restart --phase-saving` | `--pair-consistency --nogood` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 45.6 s | 16.1 s | 152.7 s | 12.7 s | 238.4 s | 42.3 s |
-
-Every completed minimization mode reached population 3. Plain did not find a
-solution within its 60-second cap, so it has no comparable record-low value.
+| Case | Stop | `--activity --nogood` | `--restart` | `--restart --phase-saving` |
+| --- | --- | ---: | ---: | ---: |
+| `B3/S23 26 8 4 -y 1 -n a` | First | 1.808 s | 1.923 s | 5.661 s |
+| `B3/S23 64 64 1 -n a` | First | 0.739 s | 0.0058 s | 0.012 s |
+| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | > 180 s | > 180 s | 18.41 s |
+| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 4.449 s | 8.187 s | 1.382 s |
+| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 0.061 s | 0.999 s | 0.680 s |
+| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 2.015 s | 1.894 s | 1.856 s |
+| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | 12.34 s | 286.6 s | 235.0 s |
 
 ### Reading The Results
 
-The plain path no longer shows a systematic regression against `main`: it is
-about 3% faster on `c1` and `c5`, and about 1% slower on `c3`. These are
-single concurrent runs, so small differences should not be overinterpreted.
+The best option is workload-dependent: plain wins `c1`, `c3`, and `c7`;
+phase saving wins `c4`; activity wins minimization; `--activity --nogood`
+wins `c6`; and `--restart --phase-saving` wins `c5`. `c2` is decided in
+milliseconds, with `--restart` at 0.0058 s and `--nogood --backjump` at
+0.0076 s; that difference should not drive a design decision. This
+complementarity is still the reason to keep several small heuristics rather
+than promote one universal SAT-inspired mode.
 
-The best option is workload-dependent: plain wins `c1` and `c7`;
-`--nogood --backjump` wins `c2`; phase saving wins `c4`;
-`--restart --phase-saving` wins `c5`; and `--activity --nogood` wins both `c6`
-and minimization. This complementarity is the main reason to keep several
-small heuristics rather than promote one universal SAT-inspired mode.
+The largest qualitative result is `c4`: every learning and standalone restart
+mode timed out at 180 s, while phase saving completed in 14.22 s and restart
+plus phase saving in 18.41 s. Lookahead remains exceptionally effective on
+shallow `c2` (0.056 s) but costs 107 s on `c6`.
 
 Chronological nogood learning is faster than `--nogood --backjump` on `c1`,
-`c5`, `c6`, `c7`, and minimization. The large period-1 case is the important
-exception, where backjumping changes 5.97 s into 0.0036 s. In this snapshot the
-guard remains unreliable: on `c6` it exceeds 30 s while unguarded nogood
-learning takes 0.28 s. Pair consistency improves the `c6` learning
-combinations but adds overhead as a standalone mode and on the other measured
-hard rows. Those two mechanisms were removed after this snapshot.
+`c5`, `c6`, `c7`, and minimization; `c2` remains the important exception,
+where backjumping changes 5.95 s into 0.0076 s. Activity alone is now the
+fastest minimization mode at 10.26 s, ahead of activity plus nogood at 12.34 s;
+activity plus nogood remains best on `c6` at 0.061 s. Standalone backjumping
+times out on `c4`, `c5`, and `c6` and is poor on `c1` and `c7`, so it remains
+useful mainly with nogoods.
+
+The restart result is narrow. `--restart --phase-saving` has one clear win
+(`c5`, 1.38 s versus 2.61 s for activity), but phase saving alone beats it on
+`c4`, and standalone `--restart` is fastest only in the millisecond `c2` race.
+On minimization, the restart modes take 287 s and 235 s, roughly 23-28 times
+the 10.26 s activity result. Removing `--restart` and `--restart-interval`
+would therefore remove one niche `c5` result and otherwise simplify the option
+set; they are retained here pending that decision.
 
 ## External CNF Reference
 

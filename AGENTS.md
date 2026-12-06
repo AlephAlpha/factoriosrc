@@ -10,6 +10,10 @@
 - App-level rule support is narrower than `ca-rules2`: the search app currently accepts rules with neighborhood size `<= 24`, with either 2 states or up to 255 states (Generations rules). Isotropic non-totalistic rules must have a range-1 Moore or hexagonal neighborhood (size `<= 8`), and non-isotropic (MAP) rules must have a range-1 Moore, von Neumann, or hexagonal neighborhood.
 - `B0` rules are supported: the cells outside the search range follow a uniform periodic background (`RuleTable::background`), and `Config::check()` requires the period to be a multiple of the background period. For a rule with both `B0` and the maximum survival condition (`S-max`, e.g. `S8`), the background is permanently alive and the population counts dead cells instead.
 
+## Commits
+- Do not run `git commit` unless the user explicitly permits that specific commit.
+- When a commit is explicitly permitted, use a single GitHub emoji shortcode (text that starts and ends with `:`, for example `:bug:`) as the entire commit message.
+
 ## Verify
 - Normal CI uses stable Rust. Only Miri setup/tests need nightly.
 - After making changes, run `cargo fmt` to format the code before committing.
@@ -30,7 +34,7 @@
 - `just gui` is the quickest GUI debug path because it sets `RUST_LOG=factoriosrc_egui=DEBUG`.
 
 ## SAT Ideas Documentation
-- `docs/sat-ideas.md` is a concise note about the retained SAT-inspired implementation, its semantic limits, the consolidation status, and an archived pre-consolidation benchmark. The SAT exploration is closed; reopen it explicitly before adding new SAT-derived options. Treat code, especially `Config::check()`, as the source of truth.
+- `docs/sat-ideas.md` is a concise note about the retained SAT-inspired implementation, its semantic limits, the consolidation status, and a canonical benchmark snapshot. The SAT exploration is closed; reopen it explicitly before adding new SAT-derived options. Treat code, especially `Config::check()`, as the source of truth.
 - Keep the status vocabulary precise: `Implemented` means code exists, `Tested` means repository tests cover the stated behavior, `Measured` means a reproducible benchmark result is recorded, and `Proposed` means no current code path exists.
 - Update the single benchmark table in place after a unified rerun. Do not append date-specific benchmark or profiling tables; record protocol and environment with the current table instead.
 - Keep external comparisons such as LLS as clearly labeled archived snapshots; do not mix them into the canonical factoriosrc table or append one row per rerun. Produce a new canonical table only with `scripts/bench.py` on the benchmark machine.
