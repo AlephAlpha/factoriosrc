@@ -326,13 +326,12 @@ python3 scripts/bench.py \
 
 ## Canonical Benchmark
 
-Measured on 2026-12-05 and 2026-12-06 (UTC) with `cargo build --release` at
-commit `6fdee2d8e17e0ed2a075c2e058cd15264e908d02`, using
-`just bench-canonical --runs 3`. The only difference from that commit was the
-documentation-only `AGENTS.md` change; no source, benchmark case, or mode
-definition changed. The environment was Linux x86-64, an Intel i9-12900KS
-(24 threads), 31 GiB RAM, and rustc 1.100.1. The driver ran three sequential
-runs per cell, and the table reports the median internal `elapsed_secs`.
+Measured on 2026-12-07 (UTC) with `cargo build --release` at commit
+`5cd8b4e34c0bdb7721424fd7152263174877f089`, using
+`just bench-canonical --runs 3` on a clean working tree. The environment was
+Linux x86-64, an Intel i9-12900KS (24 threads), 31 GiB RAM, and rustc 1.100.1.
+The driver ran three sequential runs per cell, and the table reports the median
+internal `elapsed_secs`.
 
 Each cell runs
 `target/release/factoriosrc-tui new --no-tui --format json --step 100000 <case> <options>`
@@ -356,34 +355,34 @@ statistics are available in the JSON output.
 
 | Case | Stop | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood --backjump` | `--activity --nogood` |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First | 1.127 s | 3.901 s | 6.367 s | 1.527 s | 40.84 s | 1.602 s | 2.825 s | 1.808 s |
-| `B3/S23 64 64 1 -n a` | First | > 30 s | 1.960 s | 0.056 s | 0.021 s | 0.023 s | 5.949 s | 0.0076 s | 0.739 s |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 2.036 s | 3.251 s | N/A | 2.500 s | N/A | N/A | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | 64.71 s | 14.22 s | 34.71 s | 61.78 s | > 180 s | > 180 s | > 180 s | > 180 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.911 s | 3.494 s | 4.222 s | 2.605 s | > 120 s | 7.859 s | 15.08 s | 4.449 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 5.069 s | 0.909 s | 107.2 s | 2.107 s | > 120 s | 0.263 s | 0.408 s | 0.061 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 0.580 s | 0.676 s | 1.082 s | 0.661 s | 2.331 s | 1.863 s | 2.110 s | 2.015 s |
-| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 43.47 s | 48.90 s | 10.26 s | 45.91 s | 15.77 s | 150.1 s | 12.34 s |
+| `B3/S23 26 8 4 -y 1 -n a` | First | 1.136 s | 3.954 s | 6.137 s | 1.538 s | 40.04 s | 1.595 s | 2.804 s | 1.821 s |
+| `B3/S23 64 64 1 -n a` | First | > 30 s | 2.045 s | 0.049 s | 0.028 s | 0.018 s | 5.778 s | 0.0092 s | 0.732 s |
+| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 1.988 s | 3.290 s | N/A | 2.544 s | N/A | N/A | N/A | N/A |
+| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | 64.81 s | 14.32 s | 33.30 s | 61.97 s | > 180 s | > 180 s | > 180 s | > 180 s |
+| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.869 s | 3.497 s | 4.145 s | 2.606 s | > 120 s | 7.862 s | 15.27 s | 4.456 s |
+| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 5.161 s | 0.931 s | 103.2 s | 2.121 s | > 120 s | 0.260 s | 0.405 s | 0.062 s |
+| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 0.581 s | 0.680 s | 1.049 s | 0.661 s | 2.306 s | 1.866 s | 2.115 s | 2.018 s |
+| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 44.86 s | 47.42 s | 10.47 s | 45.64 s | 15.61 s | 149.5 s | 12.35 s |
 
 ### Reading The Results
 
 The best option is workload-dependent: plain wins `c1`, `c3`, and `c7`;
 phase saving wins `c4`; activity wins `c5` and minimization; and
 `--activity --nogood` wins `c6`. `c2` remains a millisecond-scale race won by
-`--nogood --backjump` at 0.0076 s, followed by activity at 0.021 s; that
-difference should not drive a design decision. This complementarity is still
-the reason to keep several small heuristics rather than promote one universal
-SAT-inspired mode.
+`--nogood --backjump` at 0.0092 s, followed by backjump at 0.018 s and activity
+at 0.028 s; that difference should not drive a design decision. This
+complementarity is still the reason to keep several small heuristics rather
+than promote one universal SAT-inspired mode.
 
 The largest qualitative result is `c4`: every learning mode timed out at
-180 s, while phase saving completed in 14.22 s. Lookahead remains
-exceptionally effective on shallow `c2` (0.056 s) but costs 107 s on `c6`.
+180 s, while phase saving completed in 14.32 s. Lookahead remains
+exceptionally effective on shallow `c2` (0.049 s) but costs 103 s on `c6`.
 
 Chronological nogood learning is faster than `--nogood --backjump` on `c1`,
 `c5`, `c6`, `c7`, and minimization; `c2` remains the important exception,
-where backjumping changes 5.95 s into 0.0076 s. Activity alone is the fastest
-minimization mode at 10.26 s, ahead of activity plus nogood at 12.34 s;
-activity plus nogood remains best on `c6` at 0.061 s. Standalone backjumping
+where backjumping changes 5.78 s into 0.0092 s. Activity alone is the fastest
+minimization mode at 10.47 s, ahead of activity plus nogood at 12.35 s;
+activity plus nogood remains best on `c6` at 0.062 s. Standalone backjumping
 times out on `c4`, `c5`, and `c6` and is poor on `c1` and `c7`, so it remains
 useful mainly with nogoods.
 
