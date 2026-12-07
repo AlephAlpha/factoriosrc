@@ -87,11 +87,17 @@
       "args": ["--activity", "--nogood"],
       "two_state_only": true
     },
-    {"name": "restart", "args": ["--restart"], "two_state_only": true},
+    {
+      "name": "restart",
+      "args": ["--restart"],
+      "two_state_only": true,
+      "legacy": true
+    },
     {
       "name": "restart-phase-saving",
       "args": ["--restart", "--phase-saving"],
-      "two_state_only": true
+      "two_state_only": true,
+      "legacy": true
     },
     {
       "name": "nogood-guard",

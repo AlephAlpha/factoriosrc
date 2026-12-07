@@ -14,7 +14,7 @@ use crate::{
 };
 use color_eyre::Result;
 use crossterm::tty::IsTty;
-use factoriosrc_lib::{RESTART_INTERVAL, Status, World};
+use factoriosrc_lib::{Status, World};
 use std::{io::stdout, time::Instant};
 
 /// Run a search without the TUI interface.
@@ -62,16 +62,11 @@ fn run_no_tui(
                     "steps": world.search_steps(),
                     "cells_checked": world.cells_checked(),
                     "world_size": world.world_size(),
-                    "restart_interval": world
-                        .config()
-                        .restart_interval
-                        .unwrap_or(RESTART_INTERVAL as usize),
                     "nogood_capacity": world.nogood_capacity(),
                     "nogood_entries": world.nogood_entries(),
                     "search_stats": {
                         "steps": search.steps,
                         "conflicts": search.conflicts,
-                        "restarts": search.restarts,
                     },
                     "nogood": nogood,
                     "rle": rle,

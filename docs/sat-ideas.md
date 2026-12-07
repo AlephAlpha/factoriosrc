@@ -25,16 +25,16 @@ universal replacement for the plain search.
 | `--backjump` | Resolve selected local conflicts to a 1-UIP and resume non-chronologically. | Two-state rules; without persistent nogoods it often revisits work. |
 | `--nogood` | Learn absolute-position forbidden assignments and propagate them; resume chronologically. | Two-state rules; valid only in the current `World`. |
 | `--nogood --backjump` | Combine persistent learning with non-chronological resumption. | Same restrictions; helps some regimes and hurts others. |
-| `--restart` | Perform Luby-scheduled restarts while retaining nogoods, phases, and activity. | Implies `--nogood`; restricted during enumeration. |
-| `--nogood-capacity`, `--restart-interval` | Tune the database and restart schedule. | Do not enable a method by themselves. |
+| `--nogood-capacity` | Tune the learned-nogood database size. | Does not enable the database by itself. |
 
-`restart` implies `nogood`; `backjump` remains independent. Lookahead, conflict
-analysis, nogoods, and restarts reject rules with more than two states. Phase
-saving and activity also work for Generations rules.
+`backjump` remains independent of `nogood`. Lookahead, conflict analysis, and
+nogoods reject rules with more than two states. Phase saving and activity also
+work for Generations rules.
 
 The former `--nogood-guard` and `--pair-consistency` options were removed in
-the consolidation. Their implementation and measurements remain available at
-the `sat-final` tag, but they are not part of the current configuration.
+the consolidation, and `--restart`/`--restart-interval` were removed afterward.
+Their implementation and measurements remain available at the `sat-final` tag,
+but they are not part of the current configuration.
 
 **Status terms.** *Implemented* means a code path exists, not that it is
 faster. *Measured* refers only to the canonical table below. *Rejected* means a
@@ -61,9 +61,7 @@ A search step performs the following work:
 4. A conflict either enters 1-UIP analysis or uses chronological backtracking.
    With `--nogood` alone, analysis learns a nogood but still resumes
    chronologically.
-5. Restarts may unwind to the known cells while retaining learned and heuristic
-   state.
-6. A complete assignment must pass `check_period()`. A later `search()` call
+5. A complete assignment must pass `check_period()`. A later `search()` call
    resumes enumeration, optionally with a tighter population bound.
 
 The closest SAT analogies are useful but limited: descriptor checks resemble
@@ -80,10 +78,10 @@ compile time. Experimental and plain searches share the same source rather
 than maintaining two algorithms.
 
 Detailed profiling counters were removed from inner loops. The remaining
-`SearchStats` and `NogoodStats` fields are lightweight diagnostics; `conflicts`
-also drives restarts. This restored the plain search to the performance level
-of `main` in the deterministic comparisons recorded below; no experiment had
-to be deleted for that reason.
+`SearchStats` and `NogoodStats` fields are lightweight diagnostics. This
+restored the plain search to the performance level of `main` in the
+deterministic comparisons recorded below; no experiment had to be deleted for
+that reason.
 
 ## Correctness Boundaries
 
@@ -112,8 +110,8 @@ translation, symmetry, generation rotation, rule, or world size.
 
 Dying states advance deterministically and count as dead only in the underlying
 two-state neighborhood relation. A binary deduction is therefore not
-automatically valid for every dying state. Lookahead, conflict analysis,
-nogoods, and restarts are rejected instead of approximated.
+automatically valid for every dying state. Lookahead, conflict analysis, and
+nogoods are rejected instead of approximated.
 
 ### Enumeration and persistence
 
@@ -124,12 +122,12 @@ solutions again. Analysis therefore clamps its target and falls back to
 chronological backtracking when necessary. This is a correctness requirement,
 not a heuristic.
 
-Serialization preserves the ordinary configuration, visible trail, RNG, and
-reported-solution count. It does not preserve antecedents, nogoods, activity,
-restart schedules, or phases of already unset cells. Loading can change the
-heuristic path but must not change the intended solution set. Old saves that
-still contain the removed `pair_consistency` or `nogood_guard` fields load
-normally because unknown configuration fields are ignored.
+Serialization preserves the ordinary configuration, visible trail, and RNG. It
+does not preserve antecedents, nogoods, activity, or phases of already unset
+cells. Loading can change the heuristic path but must not change the intended
+solution set. Old saves that still contain the removed `pair_consistency`,
+`nogood_guard`, `restart`, or `restart_interval` fields load normally because
+unknown fields are ignored.
 
 ## Mechanisms
 
@@ -179,19 +177,6 @@ Learned entries are limited to 96 literals. Completion queries visit at most
 half is evicted by `(last-used reduction epoch, use count, id)`. These bounds
 can lose pruning but cannot change the solution set.
 
-### Restarts
-
-Restarts use the Luby sequence with a default base interval of 16 conflicts.
-They unwind search assignments to the known cells but retain nogoods, phases,
-activity, and the RNG. At most 512 restarts occur per population-bound phase;
-the final non-restarting segment preserves completeness.
-
-Before the first reported solution, revisiting exhausted branches is safe but
-may repeat work. After a solution, restarts stop unless
-`reduce_max_population` is active. In that mode every old solution exceeds the
-new bound, so revisiting cannot duplicate it. Tightening the bound starts a new
-restart schedule.
-
 ## Consolidation Status
 
 The SAT exploration is closed. The retained mechanisms stay opt-in; none is a
@@ -204,15 +189,15 @@ universal replacement for the plain search.
 | Activity | Retained, opt-in. | Localized branching change; the fastest measured minimization mode and the best partner for nogoods on `c6`. |
 | Nogood learning | Retained, opt-in. | Strongest general learning experiment, especially for enumeration and minimization; the learning modes time out on `c4`. |
 | Backjumping | Retained, opt-in with nogoods. | The combination is decisive on the large period-1 case; standalone backjumping is usually poor. |
-| Restarts | Retained, opt-in; removal candidate. | `--restart --phase-saving` wins `c5`, but standalone restarts are negligible except on `c2` and far slower on minimization. |
+| Restarts | Removed. | `--restart --phase-saving` had one niche `c5` win, but standalone restarts were negligible except on `c2` and far slower on minimization. |
 | Cost guard | Removed. | It limited some pathological costs but failed badly on others and added scheduling complexity. |
 | Pair consistency | Removed. | It was the most isolated and unsafe-heavy experiment, with overhead on most hard rows. |
 
 The removed mechanisms remain in the `sat-final` tag for reference. The
 const-generic plain path and the remaining diagnostics are independent of
-those removals. The canonical rerun below supersedes the earlier
-pre-consolidation snapshot; restart remains implemented only because the
-removal decision is still open.
+those removals. The canonical rerun below covers only the remaining options;
+the restart measurements that motivated its removal are retained in
+Rejected Prototypes.
 
 ## Rejected Prototypes
 
@@ -227,6 +212,12 @@ These results are retained only to avoid repeating work; none is current code.
 - **Translation-relative and cross-world nogoods:** watch-based placement
   creation was orders of magnitude slower than exact-position entries. A new
   attempt would need a fundamentally cheaper representation, not just tuning.
+- **Luby restarts:** `--restart --phase-saving` won `c5` (1.38 s versus 2.61 s
+  for activity), but standalone restarts were competitive only in the
+  millisecond `c2` race, and minimization took 287 s and 235 s versus 10.26 s
+  for activity. The narrow niche did not justify the enumeration and UI
+  complexity; they were removed after the `6fdee2d` run. The code remains at
+  `sat-final`.
 - **Cost guard:** suspended analysis and database maintenance when a
   deterministic operation budget was exceeded. It failed badly on some
   regimes, added scheduling complexity, and was removed in the consolidation.
@@ -249,9 +240,7 @@ correctness test and a small benchmark before adding a permanent option.
 1. **Automatic per-workload strategy selection.** Use a short deterministic
    probe to choose among plain, phase saving, activity, and activity plus
    nogood. The measured wins are complementary; choosing one global flag
-   wastes that diversity. Restart plus phase saving adds only the `c5` niche
-   while remaining a removal candidate. A portfolio frontend is a simpler
-   first step.
+   wastes that diversity. A portfolio frontend is a simpler first step.
 2. **Population-bound-aware learning.** Current nogoods explain rule conflicts,
    not `Confl::Global`. Derive valid lower bounds or bound-sensitive reasons
    from population conflicts, with explicit handling of the changing bound in
@@ -290,7 +279,7 @@ need to be specified before its results could be compared fairly.
 | --- | --- |
 | Rule support, option implications, automatic order | `lib/src/config.rs` |
 | Cell graph, counters, persistence, public diagnostics | `lib/src/world.rs` |
-| Propagation, branching, backtracking, analysis, restarts | `lib/src/search.rs` |
+| Propagation, branching, backtracking, analysis | `lib/src/search.rs` |
 | States, descriptors, rule-table implications | `lib/src/rule.rs` |
 | Reasons and antecedents | `lib/src/cell.rs` |
 | Nogood storage, propagation, and eviction | `lib/src/nogood.rs` |
@@ -351,9 +340,8 @@ and reports the program's `elapsed_secs` at its stopping condition. The 10th
 solution and exhaustion rows add `--no-stop`. Per-cell timeouts are 120 s by
 default, 30 s for `c2`, 60 s for `c3`, 180 s for `c4`, and 300 s for
 minimization; plain minimization has a 60 s cap. `> N s` marks a timeout.
-`N/A` is rejected by `Config::check()`. The Generations case is omitted from
-the combinations table because `--activity --nogood` and both restart modes
-require two-state rules.
+`N/A` is rejected by `Config::check()`. For the Generations case, modes that
+require two-state rules are marked `N/A`.
 
 All completed repeats produced identical status, step count, and solution
 count; only wall time varied. The 10th-solution cells all reported 10
@@ -366,59 +354,41 @@ statistics are available in the JSON output.
 
 ### Core Options
 
-| Case | Stop | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood --backjump` |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First | 1.127 s | 3.901 s | 6.367 s | 1.527 s | 40.84 s | 1.602 s | 2.825 s |
-| `B3/S23 64 64 1 -n a` | First | > 30 s | 1.960 s | 0.056 s | 0.021 s | 0.023 s | 5.949 s | 0.0076 s |
-| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 2.036 s | 3.251 s | N/A | 2.500 s | N/A | N/A | N/A |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | 64.71 s | 14.22 s | 34.71 s | 61.78 s | > 180 s | > 180 s | > 180 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.911 s | 3.494 s | 4.222 s | 2.605 s | > 120 s | 7.859 s | 15.08 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 5.069 s | 0.909 s | 107.2 s | 2.107 s | > 120 s | 0.263 s | 0.408 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 0.580 s | 0.676 s | 1.082 s | 0.661 s | 2.331 s | 1.863 s | 2.110 s |
-| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 43.47 s | 48.90 s | 10.26 s | 45.91 s | 15.77 s | 150.1 s |
-
-### Combinations
-
-| Case | Stop | `--activity --nogood` | `--restart` | `--restart --phase-saving` |
-| --- | --- | ---: | ---: | ---: |
-| `B3/S23 26 8 4 -y 1 -n a` | First | 1.808 s | 1.923 s | 5.661 s |
-| `B3/S23 64 64 1 -n a` | First | 0.739 s | 0.0058 s | 0.012 s |
-| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | > 180 s | > 180 s | 18.41 s |
-| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 4.449 s | 8.187 s | 1.382 s |
-| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 0.061 s | 0.999 s | 0.680 s |
-| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 2.015 s | 1.894 s | 1.856 s |
-| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | 12.34 s | 286.6 s | 235.0 s |
+| Case | Stop | Plain | `--phase-saving` | `--lookahead` | `--activity` | `--backjump` | `--nogood` | `--nogood --backjump` | `--activity --nogood` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `B3/S23 26 8 4 -y 1 -n a` | First | 1.127 s | 3.901 s | 6.367 s | 1.527 s | 40.84 s | 1.602 s | 2.825 s | 1.808 s |
+| `B3/S23 64 64 1 -n a` | First | > 30 s | 1.960 s | 0.056 s | 0.021 s | 0.023 s | 5.949 s | 0.0076 s | 0.739 s |
+| `3457/357/5 20 16 7 -x 3 -s D2- -n a` | First | 2.036 s | 3.251 s | N/A | 2.500 s | N/A | N/A | N/A | N/A |
+| `R3,C2,S2,B3,N+ 50 10 4 -x 2 -s D2- -n a` | First | 64.71 s | 14.22 s | 34.71 s | 61.78 s | > 180 s | > 180 s | > 180 s | > 180 s |
+| `B2n3/S23-q 30 9 4 -x 1 -n a` | First | 3.911 s | 3.494 s | 4.222 s | 2.605 s | > 120 s | 7.859 s | 15.08 s | 4.449 s |
+| `B3/S23 20 20 2 -n r --seed 1 --no-stop` | 10th | 5.069 s | 0.909 s | 107.2 s | 2.107 s | > 120 s | 0.263 s | 0.408 s | 0.061 s |
+| `B3/S23 7 7 2 -n a --no-stop` | Exhaustion | 0.580 s | 0.676 s | 1.082 s | 0.661 s | 2.331 s | 1.863 s | 2.110 s | 2.015 s |
+| `B3/S23 16 16 2 -n r --seed 1 --reduce-max-population --no-stop` | Minimum | > 60 s | 43.47 s | 48.90 s | 10.26 s | 45.91 s | 15.77 s | 150.1 s | 12.34 s |
 
 ### Reading The Results
 
 The best option is workload-dependent: plain wins `c1`, `c3`, and `c7`;
-phase saving wins `c4`; activity wins minimization; `--activity --nogood`
-wins `c6`; and `--restart --phase-saving` wins `c5`. `c2` is decided in
-milliseconds, with `--restart` at 0.0058 s and `--nogood --backjump` at
-0.0076 s; that difference should not drive a design decision. This
-complementarity is still the reason to keep several small heuristics rather
-than promote one universal SAT-inspired mode.
+phase saving wins `c4`; activity wins `c5` and minimization; and
+`--activity --nogood` wins `c6`. `c2` remains a millisecond-scale race won by
+`--nogood --backjump` at 0.0076 s, followed by activity at 0.021 s; that
+difference should not drive a design decision. This complementarity is still
+the reason to keep several small heuristics rather than promote one universal
+SAT-inspired mode.
 
-The largest qualitative result is `c4`: every learning and standalone restart
-mode timed out at 180 s, while phase saving completed in 14.22 s and restart
-plus phase saving in 18.41 s. Lookahead remains exceptionally effective on
-shallow `c2` (0.056 s) but costs 107 s on `c6`.
+The largest qualitative result is `c4`: every learning mode timed out at
+180 s, while phase saving completed in 14.22 s. Lookahead remains
+exceptionally effective on shallow `c2` (0.056 s) but costs 107 s on `c6`.
 
 Chronological nogood learning is faster than `--nogood --backjump` on `c1`,
 `c5`, `c6`, `c7`, and minimization; `c2` remains the important exception,
-where backjumping changes 5.95 s into 0.0076 s. Activity alone is now the
-fastest minimization mode at 10.26 s, ahead of activity plus nogood at 12.34 s;
+where backjumping changes 5.95 s into 0.0076 s. Activity alone is the fastest
+minimization mode at 10.26 s, ahead of activity plus nogood at 12.34 s;
 activity plus nogood remains best on `c6` at 0.061 s. Standalone backjumping
 times out on `c4`, `c5`, and `c6` and is poor on `c1` and `c7`, so it remains
 useful mainly with nogoods.
 
-The restart result is narrow. `--restart --phase-saving` has one clear win
-(`c5`, 1.38 s versus 2.61 s for activity), but phase saving alone beats it on
-`c4`, and standalone `--restart` is fastest only in the millisecond `c2` race.
-On minimization, the restart modes take 287 s and 235 s, roughly 23-28 times
-the 10.26 s activity result. Removing `--restart` and `--restart-interval`
-would therefore remove one niche `c5` result and otherwise simplify the option
-set; they are retained here pending that decision.
+The removed restart modes are not part of this table; their measurements are
+retained in Rejected Prototypes.
 
 ## External CNF Reference
 

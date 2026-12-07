@@ -331,26 +331,6 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub activity: bool,
 
-    /// Whether to perform Luby-scheduled restarts over conflicts.
-    ///
-    /// A restart unwinds to the known cells but keeps learned nogoods, saved
-    /// phases, and activity. This implies [`nogood`](Self::nogood) and its
-    /// two-state restriction. Restarts stop after the first solution unless
-    /// [`reduce_max_population`](Self::reduce_max_population) makes revisiting
-    /// old branches safe, and a finite restart cap preserves completeness.
-    /// The default is `false`.
-    #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub restart: bool,
-
-    /// The base interval of the Luby restart sequence, measured in conflicts.
-    ///
-    /// [`None`] uses 16. This setting only applies when
-    /// [`restart`](Self::restart) is enabled.
-    #[cfg_attr(feature = "clap", arg(long, help_heading = "Experimental"))]
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub restart_interval: Option<usize>,
-
     /// Random seed for guessing the state of an unknown cell.
     ///
     /// This is only used when [`new_state`](Config::new_state) is [`Random`](NewState::Random).
@@ -414,8 +394,6 @@ impl Config {
             nogood: false,
             nogood_capacity: None,
             activity: false,
-            restart: false,
-            restart_interval: None,
             seed: None,
             known_cells: Vec::new(),
             max_population: None,
@@ -548,28 +526,6 @@ impl Config {
         self
     }
 
-    /// Enable periodic restarts of the search.
-    ///
-    /// This enables [`nogood`](Config::nogood) implicitly.
-    ///
-    /// See [`restart`](Config::restart) for more details.
-    #[inline]
-    #[must_use]
-    pub const fn with_restart(mut self) -> Self {
-        self.restart = true;
-        self
-    }
-
-    /// Set the base interval of the Luby restart sequence.
-    ///
-    /// See [`restart_interval`](Config::restart_interval) for more details.
-    #[inline]
-    #[must_use]
-    pub const fn with_restart_interval(mut self, interval: usize) -> Self {
-        self.restart_interval = Some(interval);
-        self
-    }
-
     /// Set the random seed for guessing the state of an unknown cell.
     ///
     /// See [`seed`](Config::seed) for more details.
@@ -656,16 +612,11 @@ impl Config {
     /// Whether every experimental search option is disabled.
     ///
     /// The search uses this to instantiate a propagation and backtracking path
-    /// without heuristic hooks. Capacity and interval settings do not enable
-    /// their respective features by themselves.
+    /// without heuristic hooks. Capacity settings do not enable their
+    /// respective features by themselves.
     #[inline]
     pub(crate) const fn is_plain(&self) -> bool {
-        !(self.phase_saving
-            || self.lookahead
-            || self.backjump
-            || self.nogood
-            || self.activity
-            || self.restart)
+        !(self.phase_saving || self.lookahead || self.backjump || self.nogood || self.activity)
     }
 
     /// Try to parse the rule string, and check whether the rule is supported.
@@ -716,17 +667,6 @@ impl Config {
         let rule = self.parse_rule()?;
         check_rule_symmetry(&rule, self.symmetry, self.transformation)?;
 
-        // Restarts use the learned nogoods to change the search path. A
-        // deterministic restart without learned clauses would re-enter the
-        // same path, so `restart` enables the database implicitly.
-        if self.restart {
-            self.nogood = true;
-        }
-
-        if self.restart && rule.states > 2 {
-            return Err(ConfigError::RestartUnsupported);
-        }
-
         // The nogood database builds on the conflict analysis machinery, so
         // it is restricted to the same rules. It does not enable backjumping:
         // the non-chronological resumption is selected by `backjump` alone.
@@ -736,10 +676,6 @@ impl Config {
 
         if self.nogood_capacity == Some(0) {
             return Err(ConfigError::InvalidNogoodCapacity);
-        }
-
-        if self.restart_interval == Some(0) {
-            return Err(ConfigError::InvalidRestartInterval);
         }
 
         // Backjumping only applies to rules with 2 states: the Generations
