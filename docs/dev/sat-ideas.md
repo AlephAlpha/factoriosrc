@@ -91,7 +91,7 @@ A learned nogood is sound only for the assignments and assumptions from which
 it was derived. `front_count` and `below_max` are global constraints and
 produce `Confl::Global`; they do not enter conflict analysis. The period check
 likewise remains a complete assignment check. The front invariant is
-documented in [`docs/front.md`](front.md).
+documented in [`docs/dev/front.md`](front.md).
 
 ### Background, padding, and B0
 
@@ -227,7 +227,7 @@ These results are retained only to avoid repeating work; none is current code.
   removed in the consolidation. The code remains at `sat-final`.
 
 Detailed historical capacity sweeps are archived in
-[`docs/capacity-study.md`](capacity-study.md); their diagnostic fields are not
+[`docs/dev/capacity-study.md`](capacity-study.md); their diagnostic fields are not
 part of the current JSON interface.
 
 ## Future Ideas
@@ -283,7 +283,7 @@ need to be specified before its results could be compared fairly.
 | States, descriptors, rule-table implications | `lib/src/rule.rs` |
 | Reasons and antecedents | `lib/src/cell.rs` |
 | Nogood storage, propagation, and eviction | `lib/src/nogood.rs` |
-| Front invariant | [`docs/front.md`](front.md) |
+| Front invariant | [`docs/dev/front.md`](front.md) |
 
 For search changes:
 
@@ -291,7 +291,7 @@ For search changes:
 - Cover B0, symmetry and transformation, known cells, population bounds,
   minimization, save/load, world growth, and forced nogood eviction as relevant.
 - Run `just test`, the wasm check, and the Miri tests required by
-  [`AGENTS.md`](../AGENTS.md) for unsafe internals.
+  [`AGENTS.md`](../../AGENTS.md) for unsafe internals.
 - Record performance only with a command, commit, build profile, environment,
   stopping condition, and result. The driver is `scripts/bench.py`; update the
   single canonical table in place after a unified rerun, and do not append

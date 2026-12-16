@@ -4,7 +4,7 @@ use crate::{
 };
 use factoriosrc_lib::{Status, World};
 #[cfg(feature = "save")]
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::Error as _};
 #[cfg(feature = "save")]
 use serde_json::Error as SerdeError;
 use std::time::Duration;
@@ -57,10 +57,20 @@ impl Message {
     }
 }
 
+/// Current save file format version.
+const SAVE_FORMAT_VERSION: u32 = 1;
+
+const fn save_format_version() -> u32 {
+    SAVE_FORMAT_VERSION
+}
+
 /// The main struct of the search algorithm.
 #[derive(Debug)]
 #[cfg_attr(feature = "save", derive(Serialize, Deserialize))]
 pub(crate) struct Search {
+    /// Save file format version.
+    #[cfg_attr(feature = "save", serde(default = "save_format_version"))]
+    format_version: u32,
     /// The main struct of the search algorithm.
     pub(crate) world: World,
     /// Number of steps between each display of the current partial result.
@@ -97,6 +107,7 @@ impl Search {
     /// Create a new [`Search`] from a [`AppConfig`].
     pub(crate) fn new(config: AppConfig) -> Self {
         Self {
+            format_version: SAVE_FORMAT_VERSION,
             world: World::new(config.config).unwrap(),
             step: config.step,
             increase_world_size: config.increase_world_size,
@@ -114,7 +125,18 @@ impl Search {
     /// Load the search state from a JSON string.
     #[cfg(feature = "save")]
     pub(crate) fn load(s: &str) -> Result<Self, SerdeError> {
-        serde_json::from_str(s)
+        let value: serde_json::Value = serde_json::from_str(s)?;
+        if let Some(version) = value.get("format_version") {
+            let Some(version) = version.as_u64() else {
+                return Err(SerdeError::custom("invalid save format version"));
+            };
+            if version != u64::from(SAVE_FORMAT_VERSION) {
+                return Err(SerdeError::custom(format!(
+                    "unsupported save format version {version}"
+                )));
+            }
+        }
+        serde_json::from_value(value)
     }
 
     /// Save the search state to a JSON string.
@@ -444,5 +466,89 @@ pub fn load_search(s: &str) -> Result<(Box<dyn SearchApi>, AppConfig), SerdeErro
     {
         let (search, config) = crate::web::WebSearchThread::load(s)?;
         Ok((Box::new(search), config))
+    }
+}
+
+#[cfg(all(test, feature = "save"))]
+mod tests {
+    use super::*;
+    use crate::app::AppConfig;
+    use factoriosrc_lib::Config;
+
+    fn test_search() -> Search {
+        Search::new(AppConfig {
+            config: Config::new("B3/S23", 6, 6, 1),
+            step: 100,
+            increase_world_size: false,
+            no_stop: false,
+            export: None,
+        })
+    }
+
+    #[test]
+    fn search_save_round_trip_records_format_version() {
+        let search = test_search();
+        let json = search.save();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            value["format_version"],
+            serde_json::json!(SAVE_FORMAT_VERSION)
+        );
+        let loaded = Search::load(&json).unwrap();
+        assert_eq!(loaded.format_version, SAVE_FORMAT_VERSION);
+        assert_eq!(loaded.world.config().rule_str, "B3/S23");
+    }
+
+    #[test]
+    fn search_load_accepts_save_without_format_version() {
+        let search = test_search();
+        let json = search.save();
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("format_version")
+            .expect("serialized search should contain format_version");
+        let loaded = Search::load(&value.to_string()).unwrap();
+        assert_eq!(loaded.format_version, SAVE_FORMAT_VERSION);
+        assert_eq!(loaded.world.config().rule_str, "B3/S23");
+    }
+
+    fn collect_solutions(mut search: Search) -> Vec<String> {
+        let mut solutions = Vec::new();
+        loop {
+            match search.world.search(None) {
+                Status::Solved => solutions.push(search.world.rle(0, true)),
+                Status::NoSolution => return solutions,
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn search_load_continues_same_enumeration() {
+        let mut search = Search::new(AppConfig {
+            config: Config::new("B3/S23", 3, 3, 2),
+            step: 100,
+            increase_world_size: false,
+            no_stop: false,
+            export: None,
+        });
+        search.world.search(Some(5));
+        let loaded = Search::load(&search.save()).unwrap();
+        assert_eq!(collect_solutions(search), collect_solutions(loaded));
+    }
+
+    #[test]
+    fn search_load_rejects_unknown_format_version() {
+        let search = test_search();
+        let mut value: serde_json::Value = serde_json::from_str(&search.save()).unwrap();
+        value["format_version"] = serde_json::json!(SAVE_FORMAT_VERSION + 1);
+        let error = Search::load(&value.to_string()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported save format version")
+        );
     }
 }

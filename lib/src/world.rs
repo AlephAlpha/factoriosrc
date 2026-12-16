@@ -547,7 +547,7 @@ impl World {
     ///
     /// The `rule_symmetry` argument is the symmetry group of the rule. The front
     /// optimization is only sound if the rule is invariant under the reflections
-    /// used by the arguments below. See `docs/front.md` for more information.
+    /// used by the arguments below. See `docs/dev/front.md` for more information.
     fn init_front(&mut self, rule_symmetry: &[Transformation]) {
         let mut use_front = false;
 

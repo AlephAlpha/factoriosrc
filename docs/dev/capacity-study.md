@@ -5,7 +5,7 @@
 > `--nogood` search on the canonical benchmark cases, on a size ladder of
 > `B3/S23` c/4 ships, and on four larger cases that plain search can finish
 > but that motivated this study. The code remains the source of truth;
-> `docs/sat-ideas.md` describes the mechanisms.
+> `docs/dev/sat-ideas.md` describes the mechanisms.
 
 > **Historical note.** The cost guard (`--nogood-guard`) was removed in the
 > consolidation, together with pair consistency. References to the guard and
@@ -73,7 +73,7 @@ as the "no database" endpoint. The ladder used a subset
 
 The case labels are mnemonic, not part of the API. `c1`-`c7` follow the
 order of the canonical benchmark table in
-[`docs/sat-ideas.md`](sat-ideas.md); the rule is passed with `-r RULE`, the
+[`docs/dev/sat-ideas.md`](sat-ideas.md); the rule is passed with `-r RULE`, the
 positional arguments are `W H P`, and the other flags keep their usual
 meaning. `world_size` in the tables is
 `(W + 2 * radius) * (H + 2 * radius) * P`, including the padding ring, which

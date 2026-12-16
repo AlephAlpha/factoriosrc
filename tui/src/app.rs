@@ -6,7 +6,7 @@ use crate::{
         split_mark_layout, split_vertical_scrollable_area,
     },
 };
-use color_eyre::Result;
+use color_eyre::{Result, eyre::eyre};
 use crossterm::event::KeyCode;
 #[cfg(not(target_arch = "wasm32"))]
 use factoriosrc_lib::save_generation;
@@ -26,6 +26,13 @@ use std::{
 };
 
 const DEFAULT_STEP: usize = 100_000;
+
+/// Current save file format version.
+const SAVE_FORMAT_VERSION: u32 = 1;
+
+const fn save_format_version() -> u32 {
+    SAVE_FORMAT_VERSION
+}
 
 /// Application modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -513,6 +520,9 @@ impl ConfigState {
 /// Application state.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct App {
+    /// Save file format version.
+    #[serde(default = "save_format_version")]
+    pub format_version: u32,
     /// The main struct of the search algorithm.
     pub world: World,
     /// Number of steps between each display of the current partial result.
@@ -600,6 +610,7 @@ impl App {
         let ui_state = UiState::default();
 
         let mut app = Self {
+            format_version: SAVE_FORMAT_VERSION,
             world,
             step,
             mode,
@@ -627,11 +638,25 @@ impl App {
         Ok(app)
     }
 
+    /// Parse and validate a save JSON string.
+    fn parse_saved_json(json: &str) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(json)?;
+        if let Some(version) = value.get("format_version") {
+            let Some(version) = version.as_u64() else {
+                return Err(eyre!("invalid save format version"));
+            };
+            if version != u64::from(SAVE_FORMAT_VERSION) {
+                return Err(eyre!("unsupported save format version {version}"));
+            }
+        }
+        Ok(serde_json::from_value(value)?)
+    }
+
     /// Load the [`App`] from the path given in the command line arguments.
     pub fn load(args: LoadArgs) -> Result<Self> {
         let path = args.load;
         let json = std::fs::read_to_string(path)?;
-        let mut app: Self = serde_json::from_str(&json)?;
+        let mut app = Self::parse_saved_json(&json)?;
         app.save = args.save;
 
         // Apply command-line overrides.
@@ -1954,9 +1979,40 @@ mod tests {
         let mut app = test_app();
         app.export = Some("results/{index}.rle".to_string());
         let json = serde_json::to_string(&app).unwrap();
+        assert_eq!(app.format_version, SAVE_FORMAT_VERSION);
         let loaded: App = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.export, app.export);
+        assert_eq!(loaded.format_version, SAVE_FORMAT_VERSION);
         assert!(loaded.export_message.is_none());
+    }
+
+    #[test]
+    fn app_deserializes_save_without_format_version() {
+        let app = test_app();
+        let json = serde_json::to_string(&app).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("format_version")
+            .expect("serialized app should contain format_version");
+        let json = serde_json::to_string(&value).unwrap();
+        let loaded = App::parse_saved_json(&json).unwrap();
+        assert_eq!(loaded.format_version, SAVE_FORMAT_VERSION);
+    }
+
+    #[test]
+    fn app_rejects_unknown_save_format_version() {
+        let app = test_app();
+        let mut value: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&app).unwrap()).unwrap();
+        value["format_version"] = serde_json::json!(SAVE_FORMAT_VERSION + 1);
+        let error = App::parse_saved_json(&value.to_string()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("unsupported save format version")
+        );
     }
 
     #[test]

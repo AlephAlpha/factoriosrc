@@ -130,8 +130,7 @@ impl App {
     pub fn setup_panel(&mut self, ui: &mut Ui) {
         let palette = Palette::new();
 
-        ui.heading(section_title("Config"))
-            .on_hover_text(help::CONFIG_PANEL_TOOLTIP);
+        ui.heading(section_title("Config"));
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Mode").strong().color(palette.accent));
             let badge = match self.mode {
@@ -161,6 +160,13 @@ impl App {
 
         ui.horizontal_wrapped(|ui| {
             ui.heading(section_title("factoriosrc"));
+            if cfg!(target_arch = "wasm32") {
+                ui.label(
+                    RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                        .color(palette.subtle_text),
+                );
+                ui.hyperlink_to("GitHub", "https://github.com/AlephAlpha/factoriosrc");
+            }
             ui.separator();
 
             let badge = match self.mode {
@@ -216,11 +222,7 @@ impl App {
                 self.chrome.show_details = !self.chrome.show_details;
             }
 
-            if ui
-                .button("Help")
-                .on_hover_text(help::HELP_TOOLTIP)
-                .clicked()
-            {
+            if ui.button("Help").clicked() {
                 self.chrome.show_help = true;
             }
         });
@@ -422,8 +424,7 @@ impl App {
         self.trim_editor_known_cells_to_world();
         let preview = preview_config(&self.config.config);
 
-        ui.heading(section_title("Configuration"))
-            .on_hover_text(help::CONFIG_PANEL_TOOLTIP);
+        ui.heading(section_title("Configuration"));
 
         ui.horizontal_wrapped(|ui| {
             let rule_badge = if preview.rule_error.is_none() {
@@ -441,7 +442,7 @@ impl App {
             ui.label(config_badge);
 
             if let Some(search_order) = &preview.auto_search_order {
-                ui.label(RichText::new(format!("auto {search_order}")).color(palette.subtle_text));
+                ui.label(RichText::new(format!("auto: {search_order}")).color(palette.subtle_text));
             }
 
             if self.config.config.requires_square() {
@@ -496,8 +497,7 @@ impl App {
                                         ui.label(RichText::new("ERR").color(Color32::RED))
                                             .on_hover_text(error);
                                     } else {
-                                        ui.label(RichText::new("OK").color(palette.success))
-                                            .on_hover_text("The rule is valid.");
+                                        ui.label(RichText::new("OK").color(palette.success));
                                     }
                                     ui.add(
                                         TextEdit::singleline(&mut config.rule_str)
@@ -569,7 +569,7 @@ impl App {
                         }
                     });
 
-                    config_section(ui, "Motion && Symmetry", |ui| {
+                    config_section(ui, "Motion & Symmetry", |ui| {
                         let translation_condition = config.symmetry.translation_condition();
 
                         Grid::new("config_motion_section")
@@ -751,20 +751,6 @@ impl App {
                                 });
                                 ui.end_row();
                             });
-
-                        if let Some(search_order) = &preview.auto_search_order {
-                            ui.label(muted(
-                            "Auto search order follows the current world geometry and symmetry.",
-                        ));
-                            ui.label(
-                                RichText::new(format!("Current auto choice: {search_order}"))
-                                    .color(palette.subtle_text),
-                            );
-                        }
-
-                        if config.new_state != NewState::Random {
-                            ui.label(muted("Seed is only used when New state is random."));
-                        }
                     });
 
                     config_section(ui, "Experimental", |ui| {
@@ -816,8 +802,6 @@ impl App {
                                 ui.checkbox(&mut config.activity, "");
                                 ui.end_row();
                             });
-
-                        ui.label(muted("Off by default; may speed up or slow down searches."));
                     });
 
                     config_section(ui, "Constraints", |ui| {
@@ -903,10 +887,6 @@ impl App {
                         {
                             should_open_known_cells_editor = true;
                         }
-
-                        ui.label(muted(
-                            "Edit per-generation alive/dead pins in a dedicated grid window.",
-                        ));
                     });
 
                     config_section(ui, "Runtime", |ui| {
@@ -925,28 +905,30 @@ impl App {
                                 ui.checkbox(no_stop, "");
                                 ui.end_row();
 
-                                ui.label("export results").on_hover_text(
-                                    SearchControlHelpField::ExportResults.short_help(),
-                                );
-                                ui.horizontal(|ui| {
-                                    let mut checked =
-                                        export.as_ref().is_some_and(|s| !s.is_empty());
-                                    ui.checkbox(&mut checked, "");
-                                    if !checked && export.is_some() {
-                                        *export = None;
-                                    }
-                                    if checked {
-                                        if export.as_ref().is_none_or(String::is_empty) {
-                                            *export = Some(DEFAULT_EXPORT_TEMPLATE.to_string());
+                                if !cfg!(target_arch = "wasm32") {
+                                    ui.label("export results").on_hover_text(
+                                        SearchControlHelpField::ExportResults.short_help(),
+                                    );
+                                    ui.horizontal(|ui| {
+                                        let mut checked =
+                                            export.as_ref().is_some_and(|s| !s.is_empty());
+                                        ui.checkbox(&mut checked, "");
+                                        if !checked && export.is_some() {
+                                            *export = None;
                                         }
-                                        ui.add(
-                                            TextEdit::singleline(export.as_mut().unwrap())
-                                                .id_salt("export_template_input")
-                                                .desired_width(180.0),
-                                        );
-                                    }
-                                });
-                                ui.end_row();
+                                        if checked {
+                                            if export.as_ref().is_none_or(String::is_empty) {
+                                                *export = Some(DEFAULT_EXPORT_TEMPLATE.to_string());
+                                            }
+                                            ui.add(
+                                                TextEdit::singleline(export.as_mut().unwrap())
+                                                    .id_salt("export_template_input")
+                                                    .desired_width(180.0),
+                                            );
+                                        }
+                                    });
+                                    ui.end_row();
+                                }
 
                                 ui.label("step")
                                     .on_hover_text(SearchControlHelpField::Step.short_help());
@@ -957,10 +939,6 @@ impl App {
                 });
             },
         );
-
-        if self.known_cells_editor.is_some() {
-            ui.label(muted("Known-cells editor is open."));
-        }
 
         if should_open_known_cells_editor {
             self.open_known_cells_editor();
@@ -1050,8 +1028,7 @@ impl App {
                     self.status.short_help()
                 };
 
-                ui.label(RichText::new(status).strong().color(palette.text))
-                    .on_hover_text(help::STATUS_TOOLTIP);
+                ui.label(RichText::new(status).strong().color(palette.text));
             }
 
             ui.separator();
@@ -1061,8 +1038,7 @@ impl App {
 
             ui.separator();
 
-            ui.label("Solutions:")
-                .on_hover_text(help::SOLUTIONS_TOOLTIP);
+            ui.label("Solutions:");
             ui.label(self.solutions.len().to_string());
 
             if let Some(population) = self.current_population() {
@@ -1075,7 +1051,7 @@ impl App {
             if self.mode == Mode::Paused {
                 ui.separator();
 
-                ui.label("Time:").on_hover_text(help::ELAPSED_TOOLTIP);
+                ui.label("Time:");
                 ui.label(format!("{:?}", self.elapsed));
 
                 ui.separator();
@@ -1141,11 +1117,6 @@ impl App {
             .resizable(true)
             .default_width(560.0)
             .show(ctx, |ui| {
-                ui.label(muted(
-                    "Short tooltips stay compact. Field reference below shows longer help sourced from factoriosrc-lib.",
-                ));
-                ui.separator();
-
                 ScrollArea::vertical().show(ui, |ui| {
                     ui.label(RichText::new("Search actions").strong());
                     Grid::new("help_actions").num_columns(2).show(ui, |ui| {
@@ -1177,16 +1148,6 @@ impl App {
                     });
 
                     ui.separator();
-                    ui.label(RichText::new("Config notes").strong());
-                    Grid::new("help_config").num_columns(2).show(ui, |ui| {
-                        for (label, description) in help::CONFIG_NOTES {
-                            ui.label(RichText::new(label).strong());
-                            ui.label(description);
-                            ui.end_row();
-                        }
-                    });
-
-                    ui.separator();
                     ui.label(RichText::new("Config field reference").strong());
                     for field in ConfigHelpField::iter() {
                         CollapsingHeader::new(field.label()).show(ui, |ui| {
@@ -1205,6 +1166,11 @@ impl App {
                                 SearchControlHelpField::ExportResults,
                                 SearchControlHelpField::Step,
                             ] {
+                                if cfg!(target_arch = "wasm32")
+                                    && field == SearchControlHelpField::ExportResults
+                                {
+                                    continue;
+                                }
                                 ui.label(RichText::new(field.label()).strong());
                                 ui.label(field.short_help());
                                 ui.end_row();
@@ -1279,15 +1245,15 @@ impl App {
                         });
 
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(muted(
-                                "Click cycles ? -> o -> . -> ?  |  drag paints the same result across cells",
-                            ));
+                            ui.label(muted("Click: ? -> o -> . -> ?  |  Drag to paint"));
                             if ui
                                 .button("Clear Gen")
                                 .on_hover_text(help::KNOWN_CELLS_CLEAR_GEN_TOOLTIP)
                                 .clicked()
                             {
-                                editor.known_cells.retain(|cell| cell.t != editor.generation);
+                                editor
+                                    .known_cells
+                                    .retain(|cell| cell.t != editor.generation);
                             }
                             if ui
                                 .button("Clear All")
@@ -1301,9 +1267,9 @@ impl App {
                         ui.separator();
 
                         ui.columns(2, |columns| {
-                            ScrollArea::both()
-                                .auto_shrink([false, false])
-                                .show(&mut columns[0], |ui| {
+                            ScrollArea::both().auto_shrink([false, false]).show(
+                                &mut columns[0],
+                                |ui| {
                                     let cell_size = 22.0;
                                     let desired_size =
                                         vec2(width as f32 * cell_size, height as f32 * cell_size);
@@ -1318,18 +1284,17 @@ impl App {
                                         let local = position - rect.min;
                                         let x = (local.x / cell_size).floor() as u32;
                                         let y = (local.y / cell_size).floor() as u32;
-                                        (x < width && y < height)
-                                            .then_some((x, y, editor.generation))
+                                        (x < width && y < height).then_some((
+                                            x,
+                                            y,
+                                            editor.generation,
+                                        ))
                                     });
 
                                     if let Some((x, y, t)) = hovered_cell {
                                         if response.drag_started() || response.clicked() {
-                                            let next = cycle_known_cell(
-                                                &mut editor.known_cells,
-                                                x,
-                                                y,
-                                                t,
-                                            );
+                                            let next =
+                                                cycle_known_cell(&mut editor.known_cells, x, y, t);
                                             editor.drag_target = Some(next);
                                             editor.last_drag_cell = Some((x, y, t));
                                         } else if response.dragged()
@@ -1371,11 +1336,11 @@ impl App {
                                             let text = match state {
                                                 Some(CellState::Alive) => "o".to_string(),
                                                 Some(CellState::Dead) => ".".to_string(),
-                                                Some(CellState::Dying(i)) => char::from_u32(
-                                                    b'A' as u32 + i as u32 - 1,
-                                                )
-                                                .unwrap()
-                                                .to_string(),
+                                                Some(CellState::Dying(i)) => {
+                                                    char::from_u32(b'A' as u32 + i as u32 - 1)
+                                                        .unwrap()
+                                                        .to_string()
+                                                }
                                                 None => "?".to_string(),
                                             };
                                             let (fill, text_color) = match state {
@@ -1404,7 +1369,8 @@ impl App {
                                             );
                                         }
                                     }
-                                });
+                                },
+                            );
 
                             let current_generation = editor.generation;
                             let mut generation_cells: Vec<_> = editor
@@ -1416,11 +1382,10 @@ impl App {
                             generation_cells.sort_by_key(|cell| (cell.y, cell.x, cell.state));
 
                             columns[1].label(section_title("Summary"));
-                            columns[1].label(muted("Current generation entries"));
                             columns[1].add_space(4.0);
                             ScrollArea::vertical().show(&mut columns[1], |ui| {
                                 if generation_cells.is_empty() {
-                                    ui.label(muted("No pinned cells on this generation."));
+                                    ui.label(muted("None"));
                                 } else {
                                     for cell in generation_cells {
                                         let label = match cell.state {
@@ -1430,11 +1395,13 @@ impl App {
                                         };
                                         ui.horizontal(|ui| {
                                             ui.label(format!("({}, {})", cell.x, cell.y));
-                                            ui.label(RichText::new(label).color(match cell.state {
-                                                CellState::Alive => palette.success,
-                                                CellState::Dead => palette.dead,
-                                                CellState::Dying(_) => palette.subtle_text,
-                                            }));
+                                            ui.label(RichText::new(label).color(
+                                                match cell.state {
+                                                    CellState::Alive => palette.success,
+                                                    CellState::Dead => palette.dead,
+                                                    CellState::Dying(_) => palette.subtle_text,
+                                                },
+                                            ));
                                             if ui.add(Button::new("x")).clicked() {
                                                 set_known_cell(
                                                     &mut editor.known_cells,

@@ -26,7 +26,8 @@ pub enum OutputFormat {
     about = CLI_ABOUT,
     long_about = CLI_LONG_ABOUT,
     after_help = CLI_AFTER_HELP,
-    arg_required_else_help = true
+    arg_required_else_help = true,
+    version
 )]
 pub struct Cli {
     #[command(subcommand)]
@@ -121,6 +122,7 @@ pub struct NewArgs {
     /// If not specified, the state will not be saved.
     ///
     /// The state will be saved when quitting the application.
+    /// Only used in TUI mode; ignored with `--no-tui`.
     #[arg(long, help_heading = "Output")]
     pub save: Option<PathBuf>,
 
@@ -170,6 +172,7 @@ pub struct LoadArgs {
     /// If not specified, it will default to the path of the loaded state.
     ///
     /// The state will be saved when quitting the application.
+    /// Only used in TUI mode; ignored with `--no-tui`.
     #[arg(long, help_heading = "Output")]
     pub save: Option<PathBuf>,
 
@@ -405,6 +408,14 @@ mod tests {
         map.get(flag)
             .unwrap_or_else(|| panic!("flag --{flag} should exist"))
             .as_deref()
+    }
+
+    #[test]
+    fn cli_declares_version() {
+        assert_eq!(
+            Cli::command().get_version(),
+            Some(env!("CARGO_PKG_VERSION"))
+        );
     }
 
     #[test]

@@ -128,7 +128,7 @@ impl ConfigHelpField {
     pub const fn short_help(self) -> &'static str {
         match self {
             Self::RuleString => {
-                "Cellular automaton rule in Life-like, higher-range totalistic, or Generations syntax."
+                "Rule string: Life-like, isotropic or MAP, higher-range, or Generations."
             }
             Self::Width => "Width of the search world in cells.",
             Self::Height => "Height of the search world in cells.",
@@ -253,9 +253,7 @@ impl SearchControlHelpField {
             }
             Self::NoStop => "Keep searching after the first solution instead of pausing.",
             Self::ExportResults => {
-                "Save every found solution to compact RLE files. A file-name template with \
-                 {rule}, {width}, {height}, {period}, {dx}, {dy}, {symmetry}, {transformation}, \
-                 {index}, {generation}, and {population} placeholders. Leave empty to disable."
+                "Save every found solution as compact RLE files using a filename template."
             }
             Self::Step => "Display and update interval in search steps.",
         }

@@ -1,0 +1,91 @@
+# Reference
+
+This page summarizes the search model, interfaces, and terminology. Search strings always follow `Config::check()` in `lib/src/config.rs`; when in doubt, use `factoriosrc-tui new --help` or the GUI Help window for the exact field descriptions.
+
+## Rules
+
+`rule_str` uses the same general notation as Golly and the Life community:
+
+- [Life-like outer-totalistic rules](https://conwaylife.com/wiki/Life-like_cellular_automaton) (`B3/S23`): Moore, von Neumann, and hexagonal neighborhoods.
+- [Higher-range outer-totalistic rules](https://conwaylife.com/wiki/Higher-range_outer-totalistic_cellular_automaton): Moore, von Neumann, cross, hash, and hexagonal neighborhoods, with neighborhood size at most 24.
+- [Isotropic non-totalistic rules](https://conwaylife.com/wiki/Isotropic_non-totalistic_rule): range-1 Moore and range-1 hexagonal (emulated on a square grid). Hexagonal isotropic non-totalistic rules must use the class letters `o`, `m`, and `p`; otherwise they are read as outer-totalistic rules.
+- [Non-isotropic rules](https://conwaylife.com/wiki/Non-isotropic_rule) in MAP form: range-1 Moore, von Neumann, and hexagonal neighborhoods.
+- [Generations rules](https://conwaylife.com/wiki/Generations): up to 255 states, with any of the neighborhoods above.
+
+The search world supports rules containing `B0`, but cells outside the searched box then follow a uniform periodic background instead of being dead. The searched period must be a multiple of the background period. For `B0` rules that also contain the maximum survival condition, the background is permanently alive.
+
+The app supports a narrower rule set than the `ca-rules2` parser crate; see [ca-rules2/README.md](../ca-rules2/README.md) for parser-level details.
+
+## Symmetry
+
+The symmetry notation is shared with rlifesrc, qfind, and Logic Life Search. Symmetry names are case-sensitive; `factoriosrc-tui new --help` prints the exact CLI values (including `D4x`).
+
+| Value | Meaning | Requirements |
+| --- | --- | --- |
+| `C1` | No symmetry | Any world/translation |
+| `C2` | 180° rotation | `dx = dy = 0` |
+| `C4` | 90° rotation | Square world, no diagonal width, `dx = dy = 0` |
+| `D2\|` | Horizontal reflection | No diagonal width, `dx = 0` |
+| `D2-` | Vertical reflection | No diagonal width, `dy = 0` |
+| `D2\` | Diagonal reflection | Square world, `dx = dy` |
+| `D2/` | Antidiagonal reflection | Square world, `dx = -dy` |
+| `D4+` | Horizontal and vertical reflections | No diagonal width, `dx = dy = 0` |
+| `D4x` | Diagonal and antidiagonal reflections | Square world, `dx = dy = 0` |
+| `D8` | All rotations and reflections | Square world, no diagonal width, `dx = dy = 0` |
+
+The symmetry must also be compatible with the rule. Invalid combinations are rejected during configuration validation.
+
+## Transformations
+
+Transformations give the symmetry of a translated pattern. Over one full period, the pattern is first transformed, then translated by `(dx, dy)`. The transformation must be compatible with the configured symmetry and geometry.
+
+| Value | Meaning | Requirements |
+| --- | --- | --- |
+| `R0` | Identity | Any |
+| `R1` | 90° clockwise rotation | Square world, no diagonal width, no translation |
+| `R2` | 180° rotation | No translation |
+| `R3` | 270° clockwise rotation | Square world, no diagonal width, no translation |
+| `S0` | Vertical reflection | No diagonal width, no vertical translation |
+| `S1` | Diagonal reflection | Square world, `dx = dy` |
+| `S2` | Horizontal reflection | No diagonal width, no horizontal translation |
+| `S3` | Antidiagonal reflection | Square world, `dx = -dy` |
+
+## Search settings
+
+- **Width / Height**: dimensions of the searched box in cells. A square world is required by some symmetries and transformations.
+- **Period**: number of generations in the repeating cycle.
+- **DX / DY**: translation applied over one period. Positive `dx` moves the pattern left; positive `dy` moves it up.
+- **Diagonal width**: if set to `n`, cells with `|x - y| >= n` are fixed to the background state. This is useful for diagonal spaceships.
+- **Search order**: `row`, `column`, or `diagonal`. Automatic mode chooses based on the world geometry; diagonal order requires a square world.
+- **New state**: state guessed first for an unknown cell: `dead` (default), `alive`, or `random`. Random guesses are uniformly distributed over the rule's states; set **Seed** for a reproducible search.
+- **Max population**: optional upper bound. For periods greater than 1 it applies to the minimum population across the generations.
+- **Reduce max population**: after finding a solution, lower the bound to its population minus one to search for smaller patterns.
+- **Known cells**: cells pinned before the search. See below.
+- **Experimental search options** (`--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, `--nogood-capacity`, `--activity`): disabled by default. They can change search speed substantially and are workload-dependent; lookahead, backjumping, and nogoods require two-state rules. See `factoriosrc-tui new --help` and the GUI Help window for field descriptions.
+
+## Known cells
+
+Known cells are given as `x,y,t,state`, where `x`/`y` are cell coordinates inside the world, `t` is the generation, and `state` is `alive`, `dead`, or a numeric state number for Generations rules.
+
+From the CLI, repeat `-k/--known-cell`, or use `--known-cells-file PATH`. A known-cells file has one `x,y,t,state` entry per line; blank lines and lines starting with `#` are ignored.
+
+In the TUI, select **Known cells** in the configuration form to open the known-cells editor. In the desktop GUI and web UI, use **Edit known cells** in the configuration sidebar. Click a cell to cycle `? -> o -> . -> ?`; dragging paints with the same starting result.
+
+Cell constraints are checked against the world size and period. All known cells must lie inside the current world.
+
+## Interface notes
+
+### TUI
+
+The TUI starts automatically when stdout is a TTY; otherwise use `--no-tui` or any script-friendly invocation as described in [CLI](cli.md).
+
+- `o`: open configuration.
+- Arrow keys / `PgUp` / `PgDn`: pan or scroll.
+- `Space`/`Enter`: start or pause; `=`/`-`: change displayed generation; `n`/`p`: browse found solutions.
+- `c`: copy current RLE; `h`: help; `q`/`Esc`: quit or close the current overlay.
+
+### GUI and web UI
+
+The configuration sidebar contains the search settings, search controls, and known-cells editor. Once a search is running, the Config, Details, and History buttons control the sidebars around the result view. **Copy RLE** copies the visible generation.
+
+The desktop GUI uses native file dialogs and can export solutions to files. The web UI runs the search in a WebWorker and uses browser downloads/uploads for save files; local result export is not available in the browser. See [save-format.md](save-format.md) for save compatibility.
