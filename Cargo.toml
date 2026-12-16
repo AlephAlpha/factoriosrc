@@ -9,15 +9,15 @@ ca-symmetry = { path = "symmetry", version = "0.1.0" }
 clap = { version = "4.6.10", features = ["derive"] }
 color-eyre = "0.6.5"
 documented = "0.10.0"
-eframe = { version = "0.37.0", default-features = false, features = [
+eframe = { version = "0.38.1", default-features = false, features = [
     "clipboard",
     "default_fonts",
     "glow",
 ] }
-egui = "0.37.0"
+egui = "0.38.1"
 factoriosrc-lib = { path = "lib", version = "0.1.0" }
 log = "0.4.35"
-rustc-hash = "2.1.3"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+rustc-hash = "2.1.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 thiserror = "2.0.21"

@@ -21,6 +21,11 @@ run *ARGS: build
 gui: build
     RUST_LOG=factoriosrc_egui=DEBUG {{ gui }}
 
+# Build the web app
+web-build:
+    if [ ! -x "$(command -v trunk)" ]; then cargo install trunk; fi
+    cd egui && trunk build --release
+
 # Build and serve the web app for development
 web:
     if [ ! -x "$(command -v trunk)" ]; then cargo install trunk; fi
