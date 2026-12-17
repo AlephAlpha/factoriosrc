@@ -3,7 +3,7 @@ use crate::{
     rule::{CellState, INT_MAX_NEIGHBORHOOD_SIZE, MAX_NEIGHBORHOOD_SIZE},
 };
 use ca_rules2::{Neighborhood, Rule};
-use ca_symmetry::{Symmetry, Transformation};
+use ca_symmetry::{Symmetry, Transformation, TranslationCondition};
 #[cfg(feature = "clap")]
 use clap::{Args, ValueEnum};
 #[cfg(feature = "documented")]
@@ -591,10 +591,23 @@ impl Config {
             || self.transformation.requires_no_diagonal_width()
     }
 
-    /// Whether the translation is compatible with the symmetry.
+    /// The condition that a translation must satisfy to be compatible with the symmetry and
+    /// transformation.
+    ///
+    /// For example, a reflection symmetry may require zero horizontal translation while a glide
+    /// transformation may require equal horizontal and vertical translations. The combined
+    /// condition satisfies both.
+    #[inline]
+    pub const fn translation_condition(&self) -> TranslationCondition {
+        self.symmetry
+            .translation_condition()
+            .and(self.transformation.translation_condition())
+    }
+
+    /// Whether the translation is compatible with the symmetry and transformation.
     #[inline]
     pub const fn translation_is_valid(&self) -> bool {
-        self.symmetry.translation_is_valid(self.dx, self.dy)
+        self.translation_condition().is_valid(self.dx, self.dy)
     }
 
     /// Whether the conflict analysis machinery is enabled.
@@ -1034,6 +1047,85 @@ mod tests {
                 ])
                 .check(),
             Err(ConfigError::ConflictingKnownCells)
+        ));
+    }
+
+    #[test]
+    fn test_check_validates_translation_for_transformation() {
+        // Rotations require zero translation.
+        for transformation in [Transformation::R1, Transformation::R2, Transformation::R3] {
+            assert!(matches!(
+                Config::new("B3/S23", 4, 4, 1)
+                    .with_transformation(transformation)
+                    .with_translations(1, 0)
+                    .check(),
+                Err(ConfigError::InvalidTranslation)
+            ));
+            assert!(matches!(
+                Config::new("B3/S23", 4, 4, 1)
+                    .with_transformation(transformation)
+                    .with_translations(0, 0)
+                    .check(),
+                Ok(())
+            ));
+        }
+
+        // Reflections allow translation along the mirror axis (glide reflection).
+        for (transformation, dx, dy) in [
+            (Transformation::S0, 2, 0),
+            (Transformation::S1, 2, 2),
+            (Transformation::S2, 0, 2),
+            (Transformation::S3, 2, -2),
+        ] {
+            assert!(matches!(
+                Config::new("B3/S23", 4, 4, 1)
+                    .with_transformation(transformation)
+                    .with_translations(dx, dy)
+                    .check(),
+                Ok(())
+            ));
+        }
+
+        // Translation perpendicular to the mirror axis is rejected.
+        for (transformation, dx, dy) in [
+            (Transformation::S0, 0, 1),
+            (Transformation::S1, 1, 0),
+            (Transformation::S2, 1, 0),
+            (Transformation::S3, 1, 1),
+        ] {
+            assert!(matches!(
+                Config::new("B3/S23", 4, 4, 1)
+                    .with_transformation(transformation)
+                    .with_translations(dx, dy)
+                    .check(),
+                Err(ConfigError::InvalidTranslation)
+            ));
+        }
+
+        // The combined condition must satisfy both symmetry and transformation.
+        assert!(matches!(
+            Config::new("B3/S23", 4, 4, 1)
+                .with_symmetry(Symmetry::D2H)
+                .with_transformation(Transformation::S0)
+                .with_translations(0, 1)
+                .check(),
+            Err(ConfigError::InvalidTranslation)
+        ));
+        assert!(matches!(
+            Config::new("B3/S23", 4, 4, 1)
+                .with_symmetry(Symmetry::D2H)
+                .with_transformation(Transformation::S0)
+                .with_translations(1, 0)
+                .check(),
+            Err(ConfigError::InvalidTranslation)
+        ));
+        assert!(matches!(
+            Config::new("B3/S23", 4, 4, 1)
+                .with_symmetry(Symmetry::D2H)
+                .with_transformation(Transformation::S0)
+                .with_translations(0, 0)
+                .check(),
+            Ok(())
         ));
     }
 

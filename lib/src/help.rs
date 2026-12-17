@@ -141,26 +141,26 @@ impl ConfigHelpField {
             Self::Symmetry => "Required symmetry of the searched pattern.",
             Self::Transformation => "Transformation applied before translation each period.",
             Self::SearchOrder => {
-                "Traversal order for unresolved cells. Auto usually picks a sensible default."
+                "Traversal order for unresolved cells. Auto chooses from the world geometry."
             }
             Self::NewState => "How unknown cells are guessed during search.",
             Self::PhaseSaving => {
-                "Experimental: remember each cell's last state and guess it first. May help or hurt depending on the rule and new-state strategy."
+                "Experimental: try each cell's last assigned state first. Not a general speedup over plain search."
             }
             Self::Lookahead => {
-                "Experimental: probe both states of an unknown cell before guessing it. Only for 2-state rules. May help or hurt."
+                "Experimental: probe both states before guessing. Two-state rules only; not a general speedup over plain search."
             }
             Self::Backjump => {
-                "Experimental: CDCL-style conflict analysis with non-chronological backtracking. Only for 2-state rules. Usually slower than the default backtracking."
+                "Experimental: non-chronological backtracking via conflict analysis. Two-state rules only; not a general speedup over plain search."
             }
             Self::Nogood => {
-                "Experimental: remember learned forbidden patterns and use them to reject guesses. Resumes chronologically unless Backjump is also enabled. Only for 2-state rules."
+                "Experimental: learn forbidden assignments; resumes chronologically unless Backjump is on. Two-state rules only; not a general speedup over plain search."
             }
             Self::NogoodCapacity => {
-                "Experimental: maximal number of learned patterns kept by the nogood database. Empty chooses a capacity scaled to the world size (4 entries per cell)."
+                "Experimental: maximum stored learned nogoods; empty scales with world size (4 per cell). Requires Nogood."
             }
             Self::Activity => {
-                "Experimental: favor cells that were recently involved in a conflict when guessing. Changes the branching order only."
+                "Experimental: branch on recently conflict-active cells. Not a general speedup over plain search."
             }
             Self::Seed => "Random seed used only when New state is random.",
             Self::KnownCells => "Pinned alive/dead cells that must hold before the search starts.",
@@ -349,6 +349,25 @@ mod tests {
                 ConfigHelpField::Activity,
             ]
         );
+    }
+
+    #[test]
+    fn experimental_short_help_keeps_speed_warning() {
+        for field in [
+            ConfigHelpField::PhaseSaving,
+            ConfigHelpField::Lookahead,
+            ConfigHelpField::Backjump,
+            ConfigHelpField::Nogood,
+            ConfigHelpField::Activity,
+        ] {
+            let help = field.short_help();
+            assert!(help.starts_with("Experimental:"));
+            assert!(
+                help.to_lowercase()
+                    .contains("not a general speedup over plain search"),
+                "missing speed warning for {field:?}"
+            );
+        }
     }
 
     #[cfg(feature = "documented")]

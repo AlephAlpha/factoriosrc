@@ -414,14 +414,7 @@ impl Symmetry {
     /// that are elements of the symmetry.
     #[inline]
     pub const fn translation_is_valid(self, dx: i32, dy: i32) -> bool {
-        match self.translation_condition() {
-            TranslationCondition::Any => true,
-            TranslationCondition::NoHorizontal => dx == 0,
-            TranslationCondition::NoVertical => dy == 0,
-            TranslationCondition::NoTranslation => dx == 0 && dy == 0,
-            TranslationCondition::Diagonal => dx == dy,
-            TranslationCondition::Antidiagonal => dx == -dy,
-        }
+        self.translation_condition().is_valid(dx, dy)
     }
 
     /// An iterator over all possible symmetries.
@@ -475,6 +468,30 @@ impl Symmetry {
 }
 
 impl Transformation {
+    /// The condition that a translation must satisfy to be compatible with the transformation.
+    ///
+    /// Rotations require no translation. Reflections allow translation along the reflection axis,
+    /// which gives a glide reflection, and forbid translation perpendicular to it.
+    #[inline]
+    pub const fn translation_condition(self) -> TranslationCondition {
+        match self {
+            Self::R0 => TranslationCondition::Any,
+            Self::R1 | Self::R2 | Self::R3 => TranslationCondition::NoTranslation,
+            Self::S0 => TranslationCondition::NoVertical,
+            Self::S1 => TranslationCondition::Diagonal,
+            Self::S2 => TranslationCondition::NoHorizontal,
+            Self::S3 => TranslationCondition::Antidiagonal,
+        }
+    }
+
+    /// Whether the translation is compatible with the transformation.
+    ///
+    /// A translation is compatible with the transformation if it commutes with it.
+    #[inline]
+    pub const fn translation_is_valid(self, dx: i32, dy: i32) -> bool {
+        self.translation_condition().is_valid(dx, dy)
+    }
+
     /// A tooltip-safe short help string.
     #[inline]
     pub const fn short_help(self) -> &'static str {
@@ -507,10 +524,10 @@ impl Transformation {
     }
 }
 
-/// Conditions that a translation must satisfy to be compatible with a symmetry.
+/// Conditions that a translation must satisfy to be compatible with a symmetry or transformation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TranslationCondition {
-    /// All translations are compatible with the symmetry.
+    /// All translations are compatible.
     Any,
     /// `dx` must be zero.
     NoHorizontal,
@@ -522,6 +539,35 @@ pub enum TranslationCondition {
     Diagonal,
     /// `dx` must be equal to `-dy`.
     Antidiagonal,
+}
+
+impl TranslationCondition {
+    /// Combine two conditions; the result accepts translations satisfying both.
+    #[inline]
+    pub const fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Any, condition) | (condition, Self::Any) => condition,
+            (Self::NoTranslation, _) | (_, Self::NoTranslation) => Self::NoTranslation,
+            (Self::NoHorizontal, Self::NoHorizontal) => Self::NoHorizontal,
+            (Self::NoVertical, Self::NoVertical) => Self::NoVertical,
+            (Self::Diagonal, Self::Diagonal) => Self::Diagonal,
+            (Self::Antidiagonal, Self::Antidiagonal) => Self::Antidiagonal,
+            _ => Self::NoTranslation,
+        }
+    }
+
+    /// Whether the given translation satisfies this condition.
+    #[inline]
+    pub const fn is_valid(self, dx: i32, dy: i32) -> bool {
+        match self {
+            Self::Any => true,
+            Self::NoHorizontal => dx == 0,
+            Self::NoVertical => dy == 0,
+            Self::NoTranslation => dx == 0 && dy == 0,
+            Self::Diagonal => dx == dy,
+            Self::Antidiagonal => dx == -dy,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -579,6 +625,52 @@ mod tests {
                             t.apply(x + dx, y + dy) == (x1 + dx, y1 + dy)
                         })
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_transformation_translation_conditions() {
+        for t in Transformation::iter() {
+            for dx in -2..=2 {
+                for dy in -2..=2 {
+                    let (x, y) = (10, 20);
+                    let (x1, y1) = t.apply(x, y);
+                    assert_eq!(
+                        t.translation_is_valid(dx, dy),
+                        t.apply(x + dx, y + dy) == (x1 + dx, y1 + dy)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_translation_condition_and() {
+        use TranslationCondition::{
+            Antidiagonal, Any, Diagonal, NoHorizontal, NoTranslation, NoVertical,
+        };
+
+        let conditions = [
+            Any,
+            NoHorizontal,
+            NoVertical,
+            NoTranslation,
+            Diagonal,
+            Antidiagonal,
+        ];
+        for first in conditions {
+            for second in conditions {
+                let combined = first.and(second);
+                for dx in -2..=2 {
+                    for dy in -2..=2 {
+                        assert_eq!(
+                            combined.is_valid(dx, dy),
+                            first.is_valid(dx, dy) && second.is_valid(dx, dy),
+                            "{first:?} and {second:?} at ({dx}, {dy})"
+                        );
+                    }
                 }
             }
         }

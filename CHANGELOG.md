@@ -2,23 +2,40 @@
 
 All notable changes to this project are documented here. The format is concise and grouped by release; versions follow [Semantic Versioning](https://semver.org/).
 
-## 0.2.0 - 2026-12-16
+## 0.2.0 - 2026-12-17
 
 ### Added
 
-- User documentation in `docs/`: rule and symmetry reference, CLI reference, and save format notes.
+- Experimental SAT-inspired search options, all disabled by default:
+  - `--phase-saving`: remember each cell's last assigned state and try it before `new_state`.
+  - `--lookahead`: probe both states with bounded propagation before guessing (two-state rules only; does not change the branching cell).
+  - `--activity`: choose the most conflict-active cell within a small window of the search chain.
+  - `--backjump`: 1-UIP-style conflict analysis with non-chronological backtracking (two-state rules only).
+  - `--nogood` and `--nogood-capacity`: exact-position nogood learning and propagation, with a configurable or world-scaled database (two-state rules only; nogoods are valid only in the current world).
+  - None of these is a general speedup over the plain search; results are workload-dependent. Mechanisms, limits, and benchmarks are documented in [`docs/dev/sat-ideas.md`](docs/dev/sat-ideas.md).
+- Search support for `B0` rules using a uniform periodic background (including the permanently alive background for `B0` with `S-max`), period validation against the background period, and updated front optimization. The app also accepts MAP rule strings.
+- Result export: `--export-results <TEMPLATE>` in the TUI and the equivalent GUI setting write each found solution as compact RLE files, with per-generation output, placeholders, zero-padding, filename sanitization, automatic directories/extension, and `_g<generation>` suffixes when needed.
+- Non-TUI CLI improvements: `--no-stop` now continues enumeration after a solution; JSON output includes `min_population`, `max_population`, `steps`, `world_size`, `search_stats`, `nogood_capacity`, `nogood_entries`, and nogood statistics; human output includes the step count.
+- Canonical benchmark harness (`scripts/bench.py`, `scripts/bench_cases.json`, `just bench-canonical`) and internal notes for the SAT exploration and capacity study.
+- User documentation (`docs/reference.md`, `docs/cli.md`, `docs/save-format.md`), a documentation index in `README.md`, `ROADMAP.md`, and `CHANGELOG.md`.
 - Explicit save format version (`format_version = 1`) in TUI, GUI, and web save files. Unversioned pre-release saves are loaded as version 1; unknown versions are rejected.
 - Web UI version label and GitHub link.
-- `factoriosrc-tui --version`.
-- `CHANGELOG.md` and `ROADMAP.md`.
 
 ### Changed
 
-- Moved internal developer/agent notes to `docs/dev/`.
-- Trimmed redundant UI hints and help-window text; removed meta-help about how to read tooltips and field reference.
+- Experimental search options are grouped under Experimental in the CLI/TUI/GUI and remain opt-in. The default plain search keeps a separate const-generic hot path without heuristic bookkeeping.
+- Internal developer/agent notes moved to `docs/dev/`; README trimmed and the TODO list moved to `ROADMAP.md`.
+- CLI help grouped into Search control, Output, and Experimental sections, and `--save` is documented as TUI-only.
+- Translation validation now covers both symmetry and transformation: rotations require zero translation, reflections allow glide translation along the mirror axis, and perpendicular translation is rejected. The GUI updates translation fields to match the active condition.
+- Trimmed redundant UI hints and help-window text, and removed meta-help about reading tooltips and the field reference. Short help for experimental options now consistently states that they are not a general speedup over plain search.
 - Shortened the export-result tooltip; full template placeholders are documented in `docs/cli.md`.
-- Clarified in CLI help that `--save` only applies in TUI mode.
+- Updated workspace dependencies and build configuration (including egui/eframe, clap, and wasm tooling).
 - Bumped all workspace crates to 0.2.0.
+
+### Removed
+
+- Removed pre-release experimental prototypes that were not retained: the cost guard (`--nogood-guard`), pair consistency (`--pair-consistency`), and restarts (`--restart`, `--restart-interval`).
+- Rejected internal prototypes (two-watched-literal nogoods, recursive clause minimization, LBD-aware eviction, translation-relative and cross-world nogoods, and Luby restarts) are retained only as notes in [`docs/dev/sat-ideas.md`](docs/dev/sat-ideas.md). The SAT exploration is closed; the retained mechanisms stay opt-in.
 
 ### Fixed
 

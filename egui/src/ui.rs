@@ -52,11 +52,31 @@ fn config_section(ui: &mut Ui, title: &str, add_contents: impl FnOnce(&mut Ui)) 
 fn translation_condition_note(condition: TranslationCondition) -> Option<&'static str> {
     match condition {
         TranslationCondition::Any => None,
-        TranslationCondition::NoHorizontal => Some("Horizontal translation is locked by symmetry."),
-        TranslationCondition::NoVertical => Some("Vertical translation is locked by symmetry."),
-        TranslationCondition::NoTranslation => Some("Translation is locked by symmetry."),
+        TranslationCondition::NoHorizontal => {
+            Some("Horizontal translation is locked by symmetry or transformation.")
+        }
+        TranslationCondition::NoVertical => {
+            Some("Vertical translation is locked by symmetry or transformation.")
+        }
+        TranslationCondition::NoTranslation => {
+            Some("Translation is locked by symmetry or transformation.")
+        }
         TranslationCondition::Diagonal => Some("Diagonal translation forces dx = dy."),
         TranslationCondition::Antidiagonal => Some("Anti-diagonal translation forces dx = -dy."),
+    }
+}
+
+fn normalize_translation(config: &mut Config) {
+    match config.translation_condition() {
+        TranslationCondition::Any => {}
+        TranslationCondition::NoHorizontal => config.dx = 0,
+        TranslationCondition::NoVertical => config.dy = 0,
+        TranslationCondition::NoTranslation => {
+            config.dx = 0;
+            config.dy = 0;
+        }
+        TranslationCondition::Diagonal => config.dy = config.dx,
+        TranslationCondition::Antidiagonal => config.dy = -config.dx,
     }
 }
 
@@ -422,6 +442,7 @@ impl App {
         let palette = Palette::new();
         let was_trimmed = self.trim_config_known_cells_to_world();
         self.trim_editor_known_cells_to_world();
+        normalize_translation(&mut self.config.config);
         let preview = preview_config(&self.config.config);
 
         ui.heading(section_title("Configuration"));
@@ -570,7 +591,7 @@ impl App {
                     });
 
                     config_section(ui, "Motion & Symmetry", |ui| {
-                        let translation_condition = config.symmetry.translation_condition();
+                        let translation_condition = config.translation_condition();
 
                         Grid::new("config_motion_section")
                             .striped(true)

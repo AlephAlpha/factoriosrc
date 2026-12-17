@@ -39,8 +39,8 @@ pub enum ConfigError {
     #[error("The world has a diagonal width when it should not")]
     HasDiagonalWidth,
 
-    /// The translations do not satisfy the symmetry.
-    #[error("The translations do not satisfy the symmetry")]
+    /// The translation does not satisfy the symmetry or transformation.
+    #[error("The translation does not satisfy the symmetry or transformation")]
     InvalidTranslation,
 
     /// The symmetry is not compatible with the rule.

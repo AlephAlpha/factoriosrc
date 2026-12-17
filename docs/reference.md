@@ -41,14 +41,16 @@ Transformations give the symmetry of a translated pattern. Over one full period,
 
 | Value | Meaning | Requirements |
 | --- | --- | --- |
-| `R0` | Identity | Any |
-| `R1` | 90° clockwise rotation | Square world, no diagonal width, no translation |
-| `R2` | 180° rotation | No translation |
-| `R3` | 270° clockwise rotation | Square world, no diagonal width, no translation |
-| `S0` | Vertical reflection | No diagonal width, no vertical translation |
+| `R0` | Identity | Any translation |
+| `R1` | 90° clockwise rotation | Square world, no diagonal width, `dx = dy = 0` |
+| `R2` | 180° rotation | `dx = dy = 0` |
+| `R3` | 270° clockwise rotation | Square world, no diagonal width, `dx = dy = 0` |
+| `S0` | Vertical reflection | No diagonal width, `dy = 0` (`dx` is allowed) |
 | `S1` | Diagonal reflection | Square world, `dx = dy` |
-| `S2` | Horizontal reflection | No diagonal width, no horizontal translation |
+| `S2` | Horizontal reflection | No diagonal width, `dx = 0` (`dy` is allowed) |
 | `S3` | Antidiagonal reflection | Square world, `dx = -dy` |
+
+For rotations, a nonzero translation would move the rotation center away from the center of the world box. For reflections, translation along the reflection axis is allowed and gives a glide reflection; translation perpendicular to the axis is rejected because it moves the mirror axis away from the center of the world box.
 
 ## Search settings
 
@@ -61,7 +63,7 @@ Transformations give the symmetry of a translated pattern. Over one full period,
 - **Max population**: optional upper bound. For periods greater than 1 it applies to the minimum population across the generations.
 - **Reduce max population**: after finding a solution, lower the bound to its population minus one to search for smaller patterns.
 - **Known cells**: cells pinned before the search. See below.
-- **Experimental search options** (`--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, `--nogood-capacity`, `--activity`): disabled by default. They can change search speed substantially and are workload-dependent; lookahead, backjumping, and nogoods require two-state rules. See `factoriosrc-tui new --help` and the GUI Help window for field descriptions.
+- **Experimental search options** (`--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, `--nogood-capacity`, `--activity`): disabled by default. None is a general speedup over the plain search; they are workload-dependent and may be slower. Lookahead, backjumping, and nogoods require two-state rules. See `factoriosrc-tui new --help` and the GUI Help window for field descriptions.
 
 ## Known cells
 
