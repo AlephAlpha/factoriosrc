@@ -21,6 +21,7 @@
 - `just test` now matches `.github/workflows/test.yml` and runs, in order: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --package factoriosrc-lib --no-default-features`, `cargo test --all-features`.
 - Focused checks: `cargo test -p ca-rules2`, `cargo test -p factoriosrc-lib --no-default-features`, `cargo test -p factoriosrc-lib`, `cargo test --all-features`, `cargo test -p factoriosrc-lib test_miri -- --exact`, `cargo check -p factoriosrc-egui --target wasm32-unknown-unknown`.
 - If you touch unsafe search internals (`lib/src/world.rs`, `lib/src/search.rs`, `lib/src/cell.rs`), run Miri after `just init`: `cargo +nightly miri test test_miri`.
+- Keep Miri tests (`test_miri*` in `lib/src/world.rs`) fast: they are a UB smoke suite, so use tiny worlds and bounded searches, and prefer small-neighborhood rules (for example von Neumann MAP rules) for non-totalistic table paths. Full behavior belongs to the native tests and `lib/tests/completeness.rs`.
 
 ## Features
 - `factoriosrc-lib` has no default features. The frontends rely on different implicit optional-dependency features: TUI uses `clap` and `serde`; egui uses `documented`; egui's default `save` feature also pulls in `serde`.

@@ -29,6 +29,9 @@ pub struct SearchSnapshot {
     pub generations: Vec<GenerationSnapshot>,
     /// A proxy metric for search progress.
     pub cells_checked: usize,
+    /// An error message reported by the search thread, if any.
+    #[cfg_attr(feature = "save", serde(default))]
+    pub error: Option<String>,
 }
 
 impl SearchSnapshot {

@@ -65,6 +65,7 @@ pub enum ConfigField {
     Symmetry,
     Transformation,
     SearchOrder,
+    ReverseSearchOrder,
     NewState,
     PhaseSaving,
     Lookahead,
@@ -75,6 +76,8 @@ pub enum ConfigField {
     Seed,
     MaxPopulation,
     ReduceMaxPopulation,
+    SkipSubperiod,
+    SkipSubsymmetry,
     KnownCells,
     IncreaseWorldSize,
     NoStop,
@@ -96,10 +99,13 @@ impl ConfigField {
             Self::Symmetry,
             Self::Transformation,
             Self::SearchOrder,
+            Self::ReverseSearchOrder,
             Self::NewState,
             Self::Seed,
             Self::MaxPopulation,
             Self::ReduceMaxPopulation,
+            Self::SkipSubperiod,
+            Self::SkipSubsymmetry,
             Self::KnownCells,
             Self::IncreaseWorldSize,
             Self::NoStop,
@@ -127,6 +133,7 @@ impl ConfigField {
             Self::Symmetry => "Symmetry",
             Self::Transformation => "Transform",
             Self::SearchOrder => "Order",
+            Self::ReverseSearchOrder => "Reverse order",
             Self::NewState => "New state",
             Self::PhaseSaving => "Phase saving",
             Self::Lookahead => "Lookahead",
@@ -137,6 +144,8 @@ impl ConfigField {
             Self::Seed => "Seed",
             Self::MaxPopulation => "Max pop",
             Self::ReduceMaxPopulation => "Reduce pop",
+            Self::SkipSubperiod => "Skip subperiod",
+            Self::SkipSubsymmetry => "Skip subsymmetry",
             Self::KnownCells => "Known cells",
             Self::IncreaseWorldSize => "Increase size",
             Self::NoStop => "No stop",
@@ -174,7 +183,10 @@ impl ConfigField {
                 | Self::Nogood
                 | Self::Activity
                 | Self::SearchOrder
+                | Self::ReverseSearchOrder
                 | Self::ReduceMaxPopulation
+                | Self::SkipSubperiod
+                | Self::SkipSubsymmetry
                 | Self::IncreaseWorldSize
                 | Self::NoStop
         )
@@ -263,6 +275,7 @@ impl ConfigState {
             ConfigField::Symmetry => cfg.symmetry.to_string(),
             ConfigField::Transformation => cfg.transformation.to_string(),
             ConfigField::SearchOrder => cfg.search_order.map_or(String::new(), |o| o.to_string()),
+            ConfigField::ReverseSearchOrder => cfg.reverse_search_order.to_string(),
             ConfigField::NewState => cfg.new_state.to_string(),
             ConfigField::PhaseSaving => cfg.phase_saving.to_string(),
             ConfigField::Lookahead => cfg.lookahead.to_string(),
@@ -277,6 +290,8 @@ impl ConfigState {
                 cfg.max_population.map_or(String::new(), |p| p.to_string())
             }
             ConfigField::ReduceMaxPopulation => cfg.reduce_max_population.to_string(),
+            ConfigField::SkipSubperiod => cfg.skip_subperiod.to_string(),
+            ConfigField::SkipSubsymmetry => cfg.skip_subsymmetry.to_string(),
             ConfigField::KnownCells => format!("{}", cfg.known_cells.len()),
             ConfigField::IncreaseWorldSize => self.increase_world_size.to_string(),
             ConfigField::NoStop => self.no_stop.to_string(),
@@ -466,9 +481,19 @@ impl ConfigState {
                 };
                 self.working_config.search_order = VARIANTS[next];
             }
+            ConfigField::ReverseSearchOrder => {
+                self.working_config.reverse_search_order =
+                    !self.working_config.reverse_search_order;
+            }
             ConfigField::ReduceMaxPopulation => {
                 self.working_config.reduce_max_population =
                     !self.working_config.reduce_max_population;
+            }
+            ConfigField::SkipSubperiod => {
+                self.working_config.skip_subperiod = !self.working_config.skip_subperiod;
+            }
+            ConfigField::SkipSubsymmetry => {
+                self.working_config.skip_subsymmetry = !self.working_config.skip_subsymmetry;
             }
             ConfigField::PhaseSaving => {
                 self.working_config.phase_saving = !self.working_config.phase_saving;
@@ -561,6 +586,9 @@ pub struct App {
     /// The most recent result-export message, shown in the status bar.
     #[serde(skip)]
     pub export_message: Option<String>,
+    /// A search error message, shown in the status bar.
+    #[serde(skip)]
+    pub error_message: Option<String>,
     /// A path to save the application state.
     #[serde(skip)]
     pub save: Option<PathBuf>,
@@ -604,6 +632,7 @@ impl App {
         let no_stop = args.no_stop;
         let export = args.export;
         let export_message = None;
+        let error_message = None;
         let save = args.save;
         let config_state = None;
         let mark_state = None;
@@ -625,6 +654,7 @@ impl App {
             no_stop,
             export,
             export_message,
+            error_message,
             save,
             config_state,
             mark_state,
@@ -1209,7 +1239,13 @@ impl App {
             self.export_solution();
         }
         if status == Status::NoSolution && self.increase_world_size {
-            self.world.increase_world_size();
+            match self.world.increase_world_size() {
+                Ok(()) => {}
+                Err(err) => {
+                    self.increase_world_size = false;
+                    self.error_message = Some(format!("Cannot increase world size: {err}"));
+                }
+            }
             status = self.world.status();
         }
         if status != Status::Running && !self.no_stop || status == Status::NoSolution {
@@ -1394,6 +1430,7 @@ impl App {
                 self.elapsed = Duration::default();
                 self.start = None;
                 self.config_state = None;
+                self.error_message = None;
                 self.mode = Mode::Paused;
             }
             Err(e) => {
@@ -1999,6 +2036,21 @@ mod tests {
         let json = serde_json::to_string(&value).unwrap();
         let loaded = App::parse_saved_json(&json).unwrap();
         assert_eq!(loaded.format_version, SAVE_FORMAT_VERSION);
+    }
+
+    #[test]
+    fn app_deserializes_old_save_without_skip_fields() {
+        let app = test_app();
+        let json = serde_json::to_string(&app).unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let config = value["world"]["config"].as_object_mut().unwrap();
+        config.remove("skip_subperiod").unwrap();
+        config.remove("skip_subsymmetry").unwrap();
+        config.remove("reverse_search_order").unwrap();
+        let loaded = App::parse_saved_json(&value.to_string()).unwrap();
+        assert!(loaded.world.config().skip_subperiod);
+        assert!(!loaded.world.config().skip_subsymmetry);
+        assert!(!loaded.world.config().reverse_search_order);
     }
 
     #[test]

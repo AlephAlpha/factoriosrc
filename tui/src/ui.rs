@@ -129,6 +129,7 @@ const fn config_field_help(field: ConfigField) -> &'static str {
         ConfigField::Symmetry => ConfigHelpField::Symmetry.short_help(),
         ConfigField::Transformation => ConfigHelpField::Transformation.short_help(),
         ConfigField::SearchOrder => ConfigHelpField::SearchOrder.short_help(),
+        ConfigField::ReverseSearchOrder => ConfigHelpField::ReverseSearchOrder.short_help(),
         ConfigField::NewState => ConfigHelpField::NewState.short_help(),
         ConfigField::PhaseSaving => ConfigHelpField::PhaseSaving.short_help(),
         ConfigField::Lookahead => ConfigHelpField::Lookahead.short_help(),
@@ -139,6 +140,8 @@ const fn config_field_help(field: ConfigField) -> &'static str {
         ConfigField::Seed => ConfigHelpField::Seed.short_help(),
         ConfigField::MaxPopulation => ConfigHelpField::MaxPopulation.short_help(),
         ConfigField::ReduceMaxPopulation => ConfigHelpField::ReduceMaxPopulation.short_help(),
+        ConfigField::SkipSubperiod => ConfigHelpField::SkipSubperiod.short_help(),
+        ConfigField::SkipSubsymmetry => ConfigHelpField::SkipSubsymmetry.short_help(),
         ConfigField::KnownCells => ConfigHelpField::KnownCells.short_help(),
         ConfigField::IncreaseWorldSize => SearchControlHelpField::IncreaseWorldSize.short_help(),
         ConfigField::NoStop => SearchControlHelpField::NoStop.short_help(),
@@ -391,6 +394,10 @@ impl App {
             |i| format!("Viewing solution {}/{}", i + 1, self.solutions.len()),
         );
         if let Some(message) = &self.export_message {
+            status_text.push_str("  |  ");
+            status_text.push_str(message);
+        }
+        if let Some(message) = &self.error_message {
             status_text.push_str("  |  ");
             status_text.push_str(message);
         }

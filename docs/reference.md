@@ -37,7 +37,7 @@ The symmetry must also be compatible with the rule. Invalid combinations are rej
 
 ## Transformations
 
-Transformations give the symmetry of a translated pattern. Over one full period, the pattern is first transformed, then translated by `(dx, dy)`. The transformation must be compatible with the configured symmetry and geometry.
+Transformations give the symmetry of a translated pattern. At each period boundary, the cell at position `(x, y)` on the `p`-th generation has the same state as the cell at position `T(x + dx, y + dy)` on the 0-th generation, where `T` is the transformation around the center of the world. The transformation must be compatible with the configured symmetry and geometry.
 
 | Value | Meaning | Requirements |
 | --- | --- | --- |
@@ -59,9 +59,12 @@ For rotations, a nonzero translation would move the rotation center away from th
 - **DX / DY**: translation applied over one period. Positive `dx` moves the pattern left; positive `dy` moves it up.
 - **Diagonal width**: if set to `n`, cells with `|x - y| >= n` are fixed to the background state. This is useful for diagonal spaceships.
 - **Search order**: `row`, `column`, or `diagonal`. Automatic mode chooses based on the world geometry; diagonal order requires a square world.
-- **New state**: state guessed first for an unknown cell: `dead` (default), `alive`, or `random`. Random guesses are uniformly distributed over the rule's states; set **Seed** for a reproducible search.
+- **Reverse search order**: start the spatial traversal from the far side (last row, column, or diagonal first) while keeping the generations of each cell in ascending order. The front optimization does not depend on the traversal direction.
+- **New state**: state guessed first for an unknown cell: `dead` guesses the background state of the cell's generation, `alive` guesses the opposite state, and `random` guesses uniformly over the rule's states. For rules without `B0` these are literal dead and alive. Set **Seed** for a reproducible search.
 - **Max population**: optional upper bound. For periods greater than 1 it applies to the minimum population across the generations.
 - **Reduce max population**: after finding a solution, lower the bound to its population minus one to search for smaller patterns.
+- **Skip subperiod**: skip patterns whose fundamental period is smaller than the configured period (default on).
+- **Skip subsymmetry**: skip patterns whose symmetry group properly contains the configured symmetry (default off).
 - **Known cells**: cells pinned before the search. See below.
 - **Experimental search options** (`--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, `--nogood-capacity`, `--activity`): disabled by default. None is a general speedup over the plain search; they are workload-dependent and may be slower. Lookahead, backjumping, and nogoods require two-state rules. See `factoriosrc-tui new --help` and the GUI Help window for field descriptions.
 

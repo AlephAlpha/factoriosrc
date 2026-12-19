@@ -867,19 +867,30 @@ impl World {
 
     /// For each cell, find the next cell to be searched according to the search order.
     fn init_next(&mut self) {
+        let reverse = self.config.reverse_search_order;
+        let w = self.config.width as i32;
+        let h = self.config.height as i32;
+        let p = self.config.period as i32;
+
         match self.config.search_order.unwrap() {
             SearchOrder::RowFirst => {
                 // If the pattern is symmetric under the reflection `S2`, the
                 // cells in the left half of the world are determined by the
                 // cells in the right half, so only the right half is searched.
                 let x_start = if Transformation::S2.is_element_of(self.config.symmetry) {
-                    self.config.width as i32 / 2
+                    w / 2
                 } else {
                     0
                 };
-                for y in (0..self.config.height as i32).rev() {
-                    for x in (x_start..self.config.width as i32).rev() {
-                        for t in (0..self.config.period as i32).rev() {
+                for y_index in 0..h {
+                    let y = if reverse { y_index } else { h - 1 - y_index };
+                    for x_index in 0..(w - x_start) {
+                        let x = if reverse {
+                            x_start + x_index
+                        } else {
+                            w - 1 - x_index
+                        };
+                        for t in (0..p).rev() {
                             let cell = self.get_cell_by_coord_ptr((x, y, t));
 
                             unsafe {
@@ -899,13 +910,19 @@ impl World {
                 // cells in the upper half of the world are determined by the
                 // cells in the lower half, so only the lower half is searched.
                 let y_start = if Transformation::S0.is_element_of(self.config.symmetry) {
-                    self.config.height as i32 / 2
+                    h / 2
                 } else {
                     0
                 };
-                for x in (0..self.config.width as i32).rev() {
-                    for y in (y_start..self.config.height as i32).rev() {
-                        for t in (0..self.config.period as i32).rev() {
+                for x_index in 0..w {
+                    let x = if reverse { x_index } else { w - 1 - x_index };
+                    for y_index in 0..(h - y_start) {
+                        let y = if reverse {
+                            y_start + y_index
+                        } else {
+                            h - 1 - y_index
+                        };
+                        for t in (0..p).rev() {
                             let cell = self.get_cell_by_coord_ptr((x, y, t));
 
                             unsafe {
@@ -921,10 +938,14 @@ impl World {
             }
 
             SearchOrder::Diagonal => {
-                let w = self.config.width as i32;
-
-                for a in (0..2 * w - 1).rev() {
-                    for x in (0..w).rev() {
+                for a_index in 0..2 * w - 1 {
+                    let a = if reverse {
+                        a_index
+                    } else {
+                        2 * w - 2 - a_index
+                    };
+                    for x_index in 0..w {
+                        let x = if reverse { x_index } else { w - 1 - x_index };
                         let y = a - x;
 
                         if (0..w).contains(&y)
@@ -933,7 +954,7 @@ impl World {
                                 .diagonal_width
                                 .is_none_or(|d| (x - y).abs() < d as i32)
                         {
-                            for t in (0..self.config.period as i32).rev() {
+                            for t in (0..p).rev() {
                                 let cell = self.get_cell_by_coord_ptr((x, y, t));
 
                                 unsafe {
@@ -1700,7 +1721,11 @@ impl World {
     /// The learned nogoods are lost as well: they are stored by absolute cell
     /// indices and may rely on facts specific to the old size (e.g. the
     /// background state forced on the cells outside the search range).
-    pub fn increase_world_size(&mut self) {
+    ///
+    /// Return an error and leave the world unchanged if the grown
+    /// configuration is not valid, for example because it conflicts with the
+    /// configured known cells or diagonal width.
+    pub fn increase_world_size(&mut self) -> Result<(), ConfigError> {
         let mut config = self.config.clone();
         let w = config.width;
         let h = config.height;
@@ -1716,7 +1741,8 @@ impl World {
             config.height = h + 1;
         }
 
-        *self = Self::new(config).unwrap();
+        *self = Self::new(config)?;
+        Ok(())
     }
 }
 
@@ -2174,7 +2200,14 @@ mod test {
 
     #[test]
     fn test_miri_generations() {
-        let config = Config::new("B2a/S12/3", 3, 3, 1);
+        // Miri tests keep the world tiny and the search short. Their purpose
+        // is to execute every unsafe pointer path at least once; complete
+        // search behavior is covered by the native test suite.
+        //
+        // The von Neumann MAP rule has a four-neighbor mask table instead of
+        // the eight-neighbor Moore table, which is much cheaper to build under
+        // Miri while exercising the same non-totalistic code paths.
+        let config = Config::new("MAPHmlphg/3", 2, 2, 1);
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::Solved);
@@ -2182,7 +2215,7 @@ mod test {
 
     #[test]
     fn test_miri_int() {
-        let config = Config::new("B2a/S12", 3, 3, 1);
+        let config = Config::new("MAPHmlphg", 2, 2, 1);
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::Solved);
@@ -2191,7 +2224,7 @@ mod test {
     #[test]
     #[cfg(feature = "serde")]
     fn test_miri_serde_int() {
-        let config = Config::new("B2a/S12", 3, 3, 1);
+        let config = Config::new("MAPHmlphg", 2, 2, 1);
         let mut world = World::new(config).unwrap();
 
         let serde = world.to_serde();
@@ -2365,6 +2398,57 @@ mod test {
     }
 
     #[test]
+    fn test_reverse_search_order_enumerates_same_solutions() {
+        // Reversing the search order only changes the traversal, not the set
+        // of solutions.
+        for config in [
+            Config::new("B3/S23", 3, 3, 1),
+            Config::new("B3/S23", 3, 3, 2),
+            Config::new("B3/S23", 2, 3, 1),
+            Config::new("B3/S23", 4, 4, 1)
+                .with_diagonal_width(2)
+                .with_transformation(Transformation::S1),
+            Config::new("B3/S23", 3, 3, 2).with_symmetry(Symmetry::D2H),
+            Config::new("B3/S23", 3, 3, 2).with_translations(1, 1),
+            Config::new("B026/S1", 2, 2, 2),
+            Config::new("3457/357/5", 2, 2, 1),
+        ] {
+            let reversed = Config {
+                reverse_search_order: true,
+                ..config.clone()
+            };
+            assert_eq!(
+                solution_multiset(&config),
+                solution_multiset(&reversed),
+                "reverse search order changes the solution set for {config:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_reverse_search_order_keeps_front() {
+        // The front geometry depends on the search order category, not on
+        // the direction of traversal.
+        for config in [
+            Config::new("B3/S23", 3, 3, 1),
+            Config::new("B3/S23", 2, 4, 1).with_search_order(SearchOrder::RowFirst),
+            Config::new("B3/S23", 4, 2, 1).with_search_order(SearchOrder::ColumnFirst),
+            Config::new("B3/S23", 3, 3, 1).with_search_order(SearchOrder::Diagonal),
+        ] {
+            let mut plain = config.clone();
+            plain.check().unwrap();
+            let mut reversed = Config {
+                reverse_search_order: true,
+                ..config
+            };
+            reversed.check().unwrap();
+            let plain_world = World::new(plain).unwrap();
+            let reversed_world = World::new(reversed).unwrap();
+            assert_eq!(front_coords(&plain_world), front_coords(&reversed_world));
+        }
+    }
+
+    #[test]
     fn test_front_count_tracks_unknown_or_alive_front_cells() {
         let mut world = World::new(
             Config::new("B3/S23", 4, 5, 1)
@@ -2514,9 +2598,15 @@ mod test {
     }
 
     /// Test with Miri to see if there is any undefined behavior.
+    ///
+    /// Miri tests keep the worlds tiny and the searches short: they only need
+    /// to execute each unsafe pointer path at least once. Full search behavior
+    /// belongs to the native tests and the completeness oracle.
     #[test]
     fn test_miri() {
-        let config = Config::new("B3/S23", 3, 3, 2);
+        // A 2x2 period-2 world finds a still life and exercises the period
+        // wrap and backtracking paths.
+        let config = Config::new("B3/S23", 2, 2, 2).with_skip_subperiod(false);
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::Solved);
@@ -2532,7 +2622,18 @@ mod test {
 
     #[test]
     fn test_miri_b0_generations() {
-        let config = Config::new("B0/S23/3", 5, 5, 3);
+        // A small contradictory B0 Generations world still exercises the
+        // cyclic background (including dying background states), generation
+        // checks, and backtracking.
+        let config = Config::new("B0/S23/3", 2, 2, 3);
+        let mut world = World::new(config).unwrap();
+        world.search(None);
+        assert_eq!(world.status(), Status::NoSolution);
+    }
+
+    #[test]
+    fn test_miri_reverse() {
+        let config = Config::new("B3/S23", 2, 2, 1).with_reverse_search_order();
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::Solved);
@@ -2540,21 +2641,17 @@ mod test {
 
     #[test]
     fn test_miri_nogood() {
-        // Exercise the nogood database under Miri: learning from conflicts
-        // and blocking guesses.
-        let config = Config::new("B3/S23", 3, 3, 2).with_nogood();
-        let mut world = World::new(config).unwrap();
-        world.search(Some(2000));
-        assert_eq!(world.status(), Status::Solved);
-
-        // A contradictory configuration triggers many conflict analyses.
-        let config = Config::new("B3/S23", 4, 4, 2)
-            .with_max_population(1)
+        // Exercise the nogood database under Miri: learning from conflicts,
+        // clause reasons, and propagation firing.
+        let config = Config::new("B3/S23", 3, 3, 2)
+            .with_max_population(2)
             .with_nogood();
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::NoSolution);
-        assert!(world.nogood_db.stats().learned > 0);
+        let stats = world.nogood_db.stats();
+        assert!(stats.learned > 0);
+        assert!(stats.fired > 0);
     }
 
     #[test]
@@ -2562,14 +2659,16 @@ mod test {
         // Exercise the non-chronological learning combination under Miri:
         // the clause-reason arena and the flip-carrier protocol are the
         // unsafe paths that the chronological mode does not take.
-        let config = Config::new("B3/S23", 4, 4, 2)
-            .with_max_population(1)
+        let config = Config::new("B3/S23", 3, 3, 2)
+            .with_max_population(2)
             .with_nogood()
             .with_backjump();
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::NoSolution);
-        assert!(world.nogood_db.stats().learned > 0);
+        let stats = world.nogood_db.stats();
+        assert!(stats.learned > 0);
+        assert!(stats.fired > 0);
     }
 
     #[test]
@@ -2577,18 +2676,13 @@ mod test {
         // Exercise activity-based branching under Miri: the window selection
         // walks the raw `next` pointers, and the conflict paths bump and
         // decay the activity.
-        let config = Config::new("B3/S23", 4, 4, 2).with_activity();
-        let mut world = World::new(config).unwrap();
-        world.search(Some(2000));
-        assert_eq!(world.status(), Status::Solved);
-
-        // A contradictory configuration triggers many conflicts and bumps.
-        let config = Config::new("B3/S23", 4, 4, 2)
+        let config = Config::new("B3/S23", 2, 2, 2)
             .with_max_population(1)
             .with_activity();
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::NoSolution);
+        assert!(world.search_stats().conflicts > 0);
     }
 
     #[test]
@@ -2654,7 +2748,7 @@ mod test {
     #[test]
     #[cfg(feature = "serde")]
     fn test_miri_serde() {
-        let config = Config::new("B3/S23", 3, 3, 2);
+        let config = Config::new("B3/S23", 2, 2, 1);
         let mut world = World::new(config).unwrap();
 
         let serde = world.to_serde();
@@ -3579,6 +3673,119 @@ mod test {
     }
 
     #[test]
+    fn test_guess_follows_background_for_b0() {
+        // For a B0 rule, NewState::Dead guesses the background state of the
+        // cell's generation and NewState::Alive guesses the opposite state.
+        // For a rule without B0, the guessing states are still literal dead
+        // and alive.
+        let check_b0 = |new_state: NewState| {
+            let config = Config::new("B026/S1", 6, 6, 2)
+                .with_new_state(new_state)
+                .with_max_population(3);
+            let mut world = World::new(config).unwrap();
+            let mut found = false;
+            for _ in 0..500 {
+                world.search(Some(1));
+                for t in 0..2 {
+                    for y in 0..6 {
+                        for x in 0..6 {
+                            if world.get_cell_reason((x, y, t)) == Some(Reason::Guessed) {
+                                found = true;
+                                let background = if t % 2 == 0 {
+                                    CellState::Dead
+                                } else {
+                                    CellState::Alive
+                                };
+                                let expected = match new_state {
+                                    NewState::Dead => background,
+                                    NewState::Alive => !background,
+                                    NewState::Random => unreachable!(),
+                                };
+                                assert_eq!(
+                                    world.get_cell_state((x, y, t)),
+                                    Some(expected),
+                                    "wrong guess for generation {t} with {new_state}"
+                                );
+                            }
+                        }
+                    }
+                }
+                if found {
+                    break;
+                }
+            }
+            assert!(found, "no cell was guessed for {new_state}");
+        };
+        check_b0(NewState::Dead);
+        check_b0(NewState::Alive);
+
+        // Without B0 the background is always dead.
+        let mut world =
+            World::new(Config::new("B3/S23", 2, 2, 1).with_new_state(NewState::Alive)).unwrap();
+        let mut found = false;
+        for _ in 0..50 {
+            world.search(Some(1));
+            for y in 0..2 {
+                for x in 0..2 {
+                    if world.get_cell_reason((x, y, 0)) == Some(Reason::Guessed) {
+                        found = true;
+                        assert_eq!(world.get_cell_state((x, y, 0)), Some(CellState::Alive));
+                    }
+                }
+            }
+            if found {
+                break;
+            }
+        }
+        assert!(found, "no cell was guessed");
+    }
+
+    #[test]
+    fn test_skip_subperiod_option() {
+        // A 2x2 block is a still life, so it has fundamental period 1 and is
+        // skipped when searching for a period 2 pattern unless skip_subperiod
+        // is disabled.
+        let skip = Config::new("B3/S23", 2, 2, 2).with_skip_subperiod(true);
+        let keep = Config::new("B3/S23", 2, 2, 2).with_skip_subperiod(false);
+        assert_eq!(count_solutions(&skip), 0);
+        let kept = solution_multiset(&keep);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept.values().sum::<usize>(), 1);
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn test_search_order_options_round_trip_through_serde() {
+        let config = Config::new("B3/S23", 3, 3, 2)
+            .with_reverse_search_order()
+            .with_skip_subperiod(false)
+            .with_skip_subsymmetry(true);
+        let world = World::new(config).unwrap();
+        let world2 = World::try_from(world.to_serde()).unwrap();
+        assert!(world2.config().reverse_search_order);
+        assert!(!world2.config().skip_subperiod);
+        assert!(world2.config().skip_subsymmetry);
+    }
+
+    #[test]
+    fn test_skip_subsymmetry_option() {
+        // A 2x2 block in a 2x2 world is invariant under every rotation and
+        // reflection, so with symmetry C1 it is subsymmetric and skipped when
+        // skip_subsymmetry is enabled.
+        let skip = Config::new("B3/S23", 2, 2, 1).with_skip_subsymmetry(true);
+        let keep = Config::new("B3/S23", 2, 2, 1).with_skip_subsymmetry(false);
+        assert_eq!(count_solutions(&skip), 0);
+        assert_eq!(count_solutions(&keep), 1);
+
+        // With the full symmetry group required, the block is not
+        // subsymmetric and is kept.
+        let full = Config::new("B3/S23", 2, 2, 1)
+            .with_symmetry(Symmetry::D8)
+            .with_skip_subsymmetry(true);
+        assert_eq!(count_solutions(&full), 1);
+    }
+
+    #[test]
     fn test_nogood_increase_world_size_drops_database() {
         // The nogoods are stored by absolute cell indices and are only valid
         // within one world, so growing the world drops them.
@@ -3588,7 +3795,7 @@ mod test {
         while world.search(None) == Status::Solved {}
         assert!(!world.nogood_db.is_empty());
 
-        world.increase_world_size();
+        world.increase_world_size().unwrap();
         assert!(world.nogood_db.is_empty());
         assert_eq!(
             (world.config().width, world.config().height),

@@ -223,3 +223,11 @@ reflection argument that makes the chosen front non-empty without loss of genera
 
 If the answer is not obviously yes, fall back to the weaker definition first and add a proof and a
 test before tightening it again.
+
+### Reverse search order
+
+`Config::reverse_search_order` only reverses the traversal direction of the chain built for the
+configured search order; it does not change which cells are on the front. The front geometry and
+its proof therefore stay the same. Tests in `lib/src/world.rs` check that the front coordinates are
+unchanged, and `lib/tests/completeness.rs` checks that reversed search enumerates the same
+solutions up to the same equivalence classes.

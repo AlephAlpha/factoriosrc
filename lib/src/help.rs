@@ -27,6 +27,8 @@ pub enum ConfigHelpField {
     Transformation,
     /// The search-order field.
     SearchOrder,
+    /// The reverse-search-order field.
+    ReverseSearchOrder,
     /// The new-state field.
     NewState,
     /// The phase-saving field.
@@ -49,6 +51,10 @@ pub enum ConfigHelpField {
     MaxPopulation,
     /// The reduce-max-population field.
     ReduceMaxPopulation,
+    /// The skip-subperiod field.
+    SkipSubperiod,
+    /// The skip-subsymmetry field.
+    SkipSubsymmetry,
 }
 
 impl ConfigHelpField {
@@ -66,6 +72,7 @@ impl ConfigHelpField {
             Self::Symmetry,
             Self::Transformation,
             Self::SearchOrder,
+            Self::ReverseSearchOrder,
             Self::NewState,
             Self::PhaseSaving,
             Self::Lookahead,
@@ -77,6 +84,8 @@ impl ConfigHelpField {
             Self::KnownCells,
             Self::MaxPopulation,
             Self::ReduceMaxPopulation,
+            Self::SkipSubperiod,
+            Self::SkipSubsymmetry,
         ]
         .into_iter()
     }
@@ -109,6 +118,7 @@ impl ConfigHelpField {
             Self::Symmetry => "Symmetry",
             Self::Transformation => "Transformation",
             Self::SearchOrder => "Search order",
+            Self::ReverseSearchOrder => "Reverse search order",
             Self::NewState => "New state",
             Self::PhaseSaving => "Phase saving",
             Self::Lookahead => "Lookahead",
@@ -120,6 +130,8 @@ impl ConfigHelpField {
             Self::KnownCells => "Known cells",
             Self::MaxPopulation => "Max population",
             Self::ReduceMaxPopulation => "Reduce max population",
+            Self::SkipSubperiod => "Skip subperiod",
+            Self::SkipSubsymmetry => "Skip subsymmetry",
         }
     }
 
@@ -143,6 +155,7 @@ impl ConfigHelpField {
             Self::SearchOrder => {
                 "Traversal order for unresolved cells. Auto chooses from the world geometry."
             }
+            Self::ReverseSearchOrder => "Start the search from the far end of the chosen order.",
             Self::NewState => "How unknown cells are guessed during search.",
             Self::PhaseSaving => {
                 "Experimental: try each cell's last assigned state first. Not a general speedup over plain search."
@@ -168,6 +181,12 @@ impl ConfigHelpField {
             Self::ReduceMaxPopulation => {
                 "Tighten the population bound whenever a smaller solution is found."
             }
+            Self::SkipSubperiod => {
+                "Skip patterns whose fundamental period is smaller than the configured period."
+            }
+            Self::SkipSubsymmetry => {
+                "Skip patterns whose symmetry group properly contains the configured symmetry."
+            }
         }
     }
 
@@ -184,6 +203,7 @@ impl ConfigHelpField {
             Self::Symmetry => "symmetry",
             Self::Transformation => "transformation",
             Self::SearchOrder => "search_order",
+            Self::ReverseSearchOrder => "reverse_search_order",
             Self::NewState => "new_state",
             Self::PhaseSaving => "phase_saving",
             Self::Lookahead => "lookahead",
@@ -195,6 +215,8 @@ impl ConfigHelpField {
             Self::KnownCells => "known_cells",
             Self::MaxPopulation => "max_population",
             Self::ReduceMaxPopulation => "reduce_max_population",
+            Self::SkipSubperiod => "skip_subperiod",
+            Self::SkipSubsymmetry => "skip_subsymmetry",
         }
     }
 
@@ -290,8 +312,8 @@ impl NewState {
     #[inline]
     pub const fn short_help(self) -> &'static str {
         match self {
-            Self::Alive => "Guess that unknown cells are alive.",
-            Self::Dead => "Guess that unknown cells are dead.",
+            Self::Alive => "Guess the state opposite to the background.",
+            Self::Dead => "Guess the background state of the cell's generation.",
             Self::Random => "Guess unknown cells randomly.",
         }
     }
@@ -330,7 +352,7 @@ mod tests {
         let fields: Vec<_> = ConfigHelpField::iter().collect();
         assert!(fields.contains(&ConfigHelpField::RuleString));
         assert!(fields.contains(&ConfigHelpField::KnownCells));
-        assert_eq!(fields.len(), 21);
+        assert_eq!(fields.len(), 24);
     }
 
     #[test]

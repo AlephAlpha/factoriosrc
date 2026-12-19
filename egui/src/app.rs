@@ -362,6 +362,9 @@ impl App {
                 self.status = snapshot.status;
                 self.elapsed = snapshot.elapsed;
                 self.cells_checked = snapshot.cells_checked;
+                if snapshot.error.is_some() {
+                    self.error = snapshot.error.clone();
+                }
                 self.live_snapshot = Some(snapshot);
 
                 if let Some(solution) = solved_snapshot {

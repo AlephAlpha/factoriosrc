@@ -24,10 +24,13 @@ Common search options:
 | `-s, --symmetry <SYMMETRY>` | Symmetry (default `C1`). |
 | `-t, --transformation <TRANSFORMATION>` | Transformation (default `R0`). |
 | `-o, --search-order <ORDER>` | `row`, `column`, or `diagonal`; omit for automatic selection. |
-| `-n, --new-state <STATE>` | `alive`, `dead` (default), or `random`. |
+| `--reverse-search-order` | Start the spatial traversal from the far side, keeping ascending generations per cell. |
+| `-n, --new-state <STATE>` | `alive`, `dead` (default), or `random`. For `B0` rules, `dead` is the background state and `alive` is its opposite. |
 | `--seed <SEED>` | Random seed, used only with `--new-state random`. |
 | `-m, --max-population <N>` | Upper bound on population. |
 | `--reduce-max-population` | Lower the population bound as solutions are found. |
+| `--skip-subperiod <BOOL>` | Skip patterns with a smaller fundamental period (default `true`). |
+| `--skip-subsymmetry <BOOL>` | Skip patterns with a larger symmetry group (default `false`). |
 | `-k, --known-cell <X,Y,T,STATE>` | Add a known cell; repeatable. |
 | `--known-cells-file <PATH>` | Read known cells from a file. |
 

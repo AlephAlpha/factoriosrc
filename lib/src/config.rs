@@ -82,11 +82,24 @@ impl SearchOrder {
     serde(rename_all = "lowercase")
 )]
 pub enum NewState {
-    /// Guess that the cell is alive.
+    /// Guess that the cell is in the opposite of the background state.
+    ///
+    /// For a rule without `B0`, this is always [`Alive`](CellState::Alive).
+    ///
+    /// For a rule with `B0`, the background state depends on the generation.
+    /// This chooses the state opposite to the background in the underlying
+    /// two-state rule: [`Dead`](CellState::Dead) when the background state is
+    /// [`Alive`](CellState::Alive), and [`Alive`](CellState::Alive) otherwise.
     #[cfg_attr(feature = "clap", value(alias = "a"))]
     Alive,
 
-    /// Guess that the cell is dead.
+    /// Guess that the cell is in the background state.
+    ///
+    /// For a rule without `B0`, this is always [`Dead`](CellState::Dead).
+    ///
+    /// For a rule with `B0`, the background state depends on the generation:
+    /// it alternates for an alternating background, and is
+    /// [`Alive`](CellState::Alive) for a permanently alive background.
     #[default]
     #[cfg_attr(feature = "clap", value(alias = "d"))]
     Dead,
@@ -185,9 +198,10 @@ pub struct Config {
     ///
     /// The pattern is translated by `dx` cells to the left in each period.
     ///
-    /// In other words, if the period is `p`, then a cell at position `(x, y)`
-    /// on the `p`-th generation should have the same state as a cell at position
-    /// `(x + dx, y + dy)` on the 0-th generation.
+    /// If the period is `p`, then the cell at position `(x, y)` on the `p`-th
+    /// generation has the same state as the cell at position `(x + dx, y)`
+    /// on the 0-th generation before the transformation is applied. See
+    /// [`transformation`](Config::transformation) for the combined formula.
     #[cfg_attr(
         feature = "clap",
         arg(short = 'x', long, allow_negative_numbers = true, default_value_t = 0)
@@ -199,9 +213,10 @@ pub struct Config {
     ///
     /// The pattern is translated by `dy` cells upwards in each period.
     ///
-    /// In other words, if the period is `p`, then a cell at position `(x, y)`
-    /// on the `p`-th generation should have the same state as a cell at position
-    /// `(x + dx, y + dy)` on the 0-th generation.
+    /// If the period is `p`, then the cell at position `(x, y)` on the `p`-th
+    /// generation has the same state as the cell at position `(x, y + dy)`
+    /// on the 0-th generation before the transformation is applied. See
+    /// [`transformation`](Config::transformation) for the combined formula.
     #[cfg_attr(
         feature = "clap",
         arg(short = 'y', long, allow_negative_numbers = true, default_value_t = 0)
@@ -241,13 +256,11 @@ pub struct Config {
     /// There are 8 possible transformations, corresponding to the 8 elements of the
     /// [dihedral group D8](https://en.wikipedia.org/wiki/Dihedral_group).
     ///
-    /// In each period, the pattern is first transformed according to the transformation,
-    /// then translated according to [`dx`](crate::Config::dx) and [`dy`](crate::Config::dy).
-    ///
-    /// In other words, if the period is `p`, and the transformation maps `(x, y)` to
-    /// `(x', y')`, then the cell at position `(x', y')` on the `p`-th generation should
-    /// have the same state as the cell at position `(x + dx, y + dy)` on the 0-th
-    /// generation.
+    /// At each period boundary, the cell at position `(x, y)` on the `p`-th
+    /// generation has the same state as the cell at position
+    /// `T(x + dx, y + dy)` on the 0-th generation, where `T` applies the
+    /// transformation around the center of the world and `(dx, dy)` is the
+    /// translation.
     ///
     /// Some transformations require the world to be square.
     /// Some require the world to have no diagonal width.
@@ -265,7 +278,21 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub search_order: Option<SearchOrder>,
 
+    /// Whether to reverse the spatial search order.
+    ///
+    /// Traversal of rows, columns, or diagonals starts from the far side
+    /// instead of the near side. The generations of each cell are still
+    /// searched in ascending order. The front optimization is independent of
+    /// the traversal direction. The default is `false`.
+    #[cfg_attr(feature = "clap", arg(long))]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub reverse_search_order: bool,
+
     /// How to guess the state of an unknown cell.
+    ///
+    /// [`Dead`](NewState::Dead) guesses the background state of the cell's
+    /// generation, and [`Alive`](NewState::Alive) guesses the opposite state.
+    /// For rules without `B0`, these are always dead and alive respectively.
     ///
     /// The default is [`Dead`](NewState::Dead).
     #[cfg_attr(feature = "clap", arg(short, long, value_enum, default_value = "dead"))]
@@ -351,6 +378,30 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub known_cells: Vec<KnownCell>,
 
+    /// Whether to skip patterns whose fundamental period is smaller than the given period.
+    ///
+    /// A pattern with a smaller period is valid, but it is usually an
+    /// unwanted duplicate of a pattern searched for with a larger period.
+    /// The default is `true`.
+    #[cfg_attr(
+        feature = "clap",
+        arg(long, action = clap::ArgAction::Set, value_name = "BOOL", default_value_t = true)
+    )]
+    #[cfg_attr(feature = "serde", serde(default = "default_skip_subperiod"))]
+    pub skip_subperiod: bool,
+
+    /// Whether to skip patterns whose symmetry group properly contains the configured symmetry.
+    ///
+    /// For example, with symmetry [`C1`](Symmetry::C1) this skips patterns
+    /// that are invariant under a rotation or reflection. The default is
+    /// `false`.
+    #[cfg_attr(
+        feature = "clap",
+        arg(long, action = clap::ArgAction::Set, value_name = "BOOL", default_value_t = false)
+    )]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub skip_subsymmetry: bool,
+
     /// Upper bound of the population of the pattern.
     ///
     /// If the period is greater than 1, then this is the upper bound of the minimum population
@@ -387,6 +438,7 @@ impl Config {
             symmetry: Symmetry::C1,
             transformation: Transformation::R0,
             search_order: None,
+            reverse_search_order: false,
             new_state: NewState::Dead,
             phase_saving: false,
             lookahead: false,
@@ -396,6 +448,8 @@ impl Config {
             activity: false,
             seed: None,
             known_cells: Vec::new(),
+            skip_subperiod: true,
+            skip_subsymmetry: false,
             max_population: None,
             reduce_max_population: false,
         }
@@ -449,6 +503,16 @@ impl Config {
     #[must_use]
     pub const fn with_search_order(mut self, search_order: SearchOrder) -> Self {
         self.search_order = Some(search_order);
+        self
+    }
+
+    /// Set whether to reverse the search order.
+    ///
+    /// See [`reverse_search_order`](Config::reverse_search_order) for more details.
+    #[inline]
+    #[must_use]
+    pub const fn with_reverse_search_order(mut self) -> Self {
+        self.reverse_search_order = true;
         self
     }
 
@@ -552,6 +616,26 @@ impl Config {
         I: IntoIterator<Item = KnownCell>,
     {
         self.known_cells.extend(known_cells);
+        self
+    }
+
+    /// Set whether to skip patterns with a smaller fundamental period.
+    ///
+    /// See [`skip_subperiod`](Config::skip_subperiod) for more details.
+    #[inline]
+    #[must_use]
+    pub const fn with_skip_subperiod(mut self, skip_subperiod: bool) -> Self {
+        self.skip_subperiod = skip_subperiod;
+        self
+    }
+
+    /// Set whether to skip patterns with a larger symmetry group than the configured symmetry.
+    ///
+    /// See [`skip_subsymmetry`](Config::skip_subsymmetry) for more details.
+    #[inline]
+    #[must_use]
+    pub const fn with_skip_subsymmetry(mut self, skip_subsymmetry: bool) -> Self {
+        self.skip_subsymmetry = skip_subsymmetry;
         self
     }
 
@@ -819,6 +903,12 @@ impl Config {
 
         Ok(())
     }
+}
+
+/// Default value of [`Config::skip_subperiod`] for old save files.
+#[cfg(feature = "serde")]
+const fn default_skip_subperiod() -> bool {
+    true
 }
 
 /// Check that the symmetry and the transformation are compatible with the rule.

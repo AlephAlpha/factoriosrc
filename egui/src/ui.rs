@@ -736,6 +736,12 @@ impl App {
                                     });
                                 ui.end_row();
 
+                                ui.label("reverse order").on_hover_text(
+                                    ConfigHelpField::ReverseSearchOrder.short_help(),
+                                );
+                                ui.checkbox(&mut config.reverse_search_order, "");
+                                ui.end_row();
+
                                 ui.label("new state")
                                     .on_hover_text(ConfigHelpField::NewState.short_help());
                                 ComboBox::from_id_salt("new_state")
@@ -880,6 +886,16 @@ impl App {
                                     ConfigHelpField::ReduceMaxPopulation.short_help(),
                                 );
                                 ui.checkbox(&mut config.reduce_max_population, "");
+                                ui.end_row();
+
+                                ui.label("skip subperiod")
+                                    .on_hover_text(ConfigHelpField::SkipSubperiod.short_help());
+                                ui.checkbox(&mut config.skip_subperiod, "");
+                                ui.end_row();
+
+                                ui.label("skip subsymmetry")
+                                    .on_hover_text(ConfigHelpField::SkipSubsymmetry.short_help());
+                                ui.checkbox(&mut config.skip_subsymmetry, "");
                                 ui.end_row();
                             });
 

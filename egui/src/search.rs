@@ -101,6 +101,9 @@ pub(crate) struct Search {
     status: Status,
     /// Time elapsed since the start of the search.
     elapsed: Duration,
+    /// A search error message, if any.
+    #[cfg_attr(feature = "save", serde(skip))]
+    error: Option<String>,
 }
 
 impl Search {
@@ -119,6 +122,7 @@ impl Search {
             start: None,
             status: Status::NotStarted,
             elapsed: Duration::default(),
+            error: None,
         }
     }
 
@@ -172,8 +176,14 @@ impl Search {
 
         if self.status == Status::NoSolution && self.increase_world_size {
             log::info!("Increasing world size.");
-            self.world.increase_world_size();
-            self.status = Status::Running;
+            match self.world.increase_world_size() {
+                Ok(()) => self.status = Status::Running,
+                Err(err) => {
+                    log::error!("Failed to increase world size: {err}");
+                    self.increase_world_size = false;
+                    self.error = Some(format!("Cannot increase world size: {err}"));
+                }
+            }
         }
 
         if self.status != Status::Running && !self.no_stop || self.status == Status::NoSolution {
@@ -243,6 +253,7 @@ impl Search {
             elapsed: self.elapsed,
             generations,
             cells_checked: self.world.cells_checked(),
+            error: self.error.clone(),
         }
     }
 

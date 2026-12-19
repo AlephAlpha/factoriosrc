@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format is concise and grouped by release; versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- Independent brute-force completeness oracle in `lib/tests/completeness.rs`. It checks rule transitions, periodic boundary conditions, symmetries, transformations, known cells, diagonal width, population bounds, skip options, and experimental modes on small worlds, with curated and randomized configurations.
+- `skip_subperiod` (default `true`) and `skip_subsymmetry` (default `false`) configuration fields, CLI flags (`--skip-subperiod <BOOL>`, `--skip-subsymmetry <BOOL>`), TUI fields, and GUI checkboxes. Old save files without these fields load with the documented defaults.
+- `reverse_search_order` configuration field, `--reverse-search-order` CLI flag, TUI field, and GUI checkbox. It reverses the spatial traversal while keeping ascending generations within each cell; the front optimization is unchanged.
+- `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
+
+### Changed
+
+- For rules with `B0`, `NewState::Dead` now guesses the background state of the cell's generation and `NewState::Alive` guesses its opposite, matching rlifesrc's background-relative semantics. For rules without `B0`, the guesses remain literal dead and alive.
+- Reduced the Miri test workloads: small worlds, bounded or trimmed searches, and von Neumann MAP rules for the non-totalistic table paths. The Miri suite keeps unsafe-path coverage while cutting wall time substantially (about 72 s versus 873 s locally with all features).
+- Corrected the `Config::transformation` documentation (and the reference page) to match the coordinate wrap used by the engine and rlifesrc, especially for quarter-turn rotations.
+
 ## 0.2.0 - 2026-12-17
 
 ### Added

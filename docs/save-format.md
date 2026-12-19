@@ -17,6 +17,7 @@ The current save format version is `1`. New saves contain a top-level `format_ve
 - Saves without `format_version` (from pre-release 0.1.0 files) are treated as version `1`.
 - Unknown `format_version` values are rejected with an error instead of being loaded with guessed semantics.
 - Unknown fields in a save are ignored so that removing an option does not break old save files. In particular, removed experimental fields such as `pair_consistency` and `nogood_guard` are ignored.
+- Fields added after format version 1 use defaults when missing: `skip_subperiod` defaults to `true`, and `skip_subsymmetry` and `reverse_search_order` default to `false`.
 - A save file contains the search world, configuration, RNG state, population bounds, frontier count, stack, and search status. Learned nogoods and other heuristic state are not preserved and may be discarded when loading; loading can change the path taken by heuristic search modes, but not the intended solution set.
 - The TUI additionally stores its displayed generation and found solutions so you can continue browsing after loading. The GUI/web format stores its own runtime controls (`step`, `increase_world_size`, `no_stop`, `export`).
 

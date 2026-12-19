@@ -1,3 +1,4 @@
+use ca_symmetry::Transformation;
 use rand::RngExt;
 
 use crate::{
@@ -804,8 +805,8 @@ impl World {
                 phase
             } else {
                 match self.config.new_state {
-                    NewState::Alive => CellState::Alive,
-                    NewState::Dead => CellState::Dead,
+                    NewState::Alive => !self.rule.background(cell.generation),
+                    NewState::Dead => self.rule.background(cell.generation),
                     NewState::Random => {
                         if self.rule.is_generations() {
                             CellState::from_number(self.rng.random_range(0..self.rule.num_states()))
@@ -1635,6 +1636,50 @@ impl World {
         true
     }
 
+    /// Check that the pattern is not invariant under any transformation
+    /// outside the configured symmetry group.
+    ///
+    /// Return `false` if the pattern is invariant under some transformation
+    /// that is not an element of the configured symmetry, i.e. if its
+    /// symmetry group properly contains the configured symmetry. Such a
+    /// pattern is subsymmetric and is skipped when
+    /// [`Config::skip_subsymmetry`](crate::Config::skip_subsymmetry) is
+    /// enabled.
+    fn check_symmetry(&self) -> bool {
+        let (w, h, p) = (
+            self.config.width as i32,
+            self.config.height as i32,
+            self.config.period as i32,
+        );
+        for transformation in Transformation::iter() {
+            if transformation.is_element_of(self.config.symmetry) {
+                continue;
+            }
+            if transformation.requires_square() && w != h {
+                continue;
+            }
+            let mut invariant = true;
+            'check: for t in 0..p {
+                for y in 0..h {
+                    for x in 0..w {
+                        let (x2, y2) = transformation.apply_with_size(x, y, w, h);
+                        if !(0..w).contains(&x2)
+                            || !(0..h).contains(&y2)
+                            || self.get_cell_state((x, y, t)) != self.get_cell_state((x2, y2, t))
+                        {
+                            invariant = false;
+                            break 'check;
+                        }
+                    }
+                }
+            }
+            if invariant {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The main loop of the search.
     ///
     /// Search for a solution, or until the maximum number of steps is reached.
@@ -1675,9 +1720,13 @@ impl World {
                 self.step_impl::<false>()
             };
 
-            // If a pattern is found, check that its period is correct,
-            // and backtrack if not.
-            if status == Status::Solved && !self.check_period() {
+            // If a pattern is found, check that its period is correct and
+            // that it does not have an unwanted extra symmetry, and backtrack
+            // if not.
+            if status == Status::Solved
+                && ((self.config.skip_subperiod && !self.check_period())
+                    || (self.config.skip_subsymmetry && !self.check_symmetry()))
+            {
                 self.search_stats.conflicts += 1;
                 status = if plain {
                     self.backtrack_impl::<true>()
