@@ -220,6 +220,9 @@ pub struct World {
     /// However, some symmetries may disallow such a move.
     /// In that case, we will view the whole pattern at the first generation as the front,
     /// so that we won't find an empty pattern.
+    ///
+    /// When [`Config::disable_front`] is `true`, no cell is marked `is_front`
+    /// and this counter stays at the sentinel value `1`.
     pub(crate) front_count: usize,
 
     /// A stack for backtracking.
@@ -549,6 +552,15 @@ impl World {
     /// optimization is only sound if the rule is invariant under the reflections
     /// used by the arguments below. See `docs/dev/front.md` for more information.
     fn init_front(&mut self, rule_symmetry: &[Transformation]) {
+        // With the front optimization disabled, leave every `is_front` flag
+        // false and keep `front_count` at the nonzero sentinel value 1. Since
+        // `set_cell` and `unset_cell` only update `front_count` for `is_front`
+        // cells, it never changes and `front_count == 0` never fires.
+        if self.config.disable_front {
+            self.front_count = 1;
+            return;
+        }
+
         let mut use_front = false;
 
         // The number of generations of the front when the front is restricted
@@ -1926,7 +1938,9 @@ impl World {
                         .filter(|&&pop| pop <= max_population)
                         .count()
                 });
-        world.front_count = serde.front_count;
+        if !world.config.disable_front {
+            world.front_count = serde.front_count;
+        }
         world.stack_index = serde.stack_index;
         world.status = serde.status;
 
@@ -2489,6 +2503,124 @@ mod test {
         assert_eq!(world.front_count, initial);
     }
 
+    /// Collect the remaining solutions as sorted full-box state vectors
+    /// (ordered by `(t, y, x)`), so period-1 and period>1 worlds alike are
+    /// compared without collapsing distinct solutions.
+    fn collect_box_solutions(world: &mut World, max_step: usize) -> Vec<Vec<CellState>> {
+        let (w, h, p) = (
+            world.config.width as i32,
+            world.config.height as i32,
+            world.config.period as i32,
+        );
+        let mut solutions = Vec::new();
+        loop {
+            let status = world.search(Some(max_step));
+            if world.config.disable_front {
+                assert_eq!(world.front_count, 1);
+            }
+            match status {
+                Status::Solved => {
+                    let mut assignment = Vec::with_capacity((w * h * p) as usize);
+                    for t in 0..p {
+                        for y in 0..h {
+                            for x in 0..w {
+                                assignment.push(world.get_cell_state((x, y, t)).unwrap());
+                            }
+                        }
+                    }
+                    solutions.push(assignment);
+                }
+                Status::NoSolution => break,
+                Status::Running | Status::NotStarted => {}
+            }
+        }
+        solutions.sort();
+        solutions
+    }
+
+    #[test]
+    fn test_disable_front_disables_front_and_finds_all_background() {
+        let configs = [
+            Config::new("B3/S23", 3, 3, 1),
+            Config::new("B3/S23", 2, 4, 1).with_search_order(SearchOrder::RowFirst),
+            Config::new("B3/S23", 4, 2, 1).with_search_order(SearchOrder::ColumnFirst),
+            Config::new("B3/S23", 3, 3, 1).with_search_order(SearchOrder::Diagonal),
+            Config::new("B3/S23", 3, 3, 1).with_known_cell(KnownCell::new(
+                1,
+                1,
+                0,
+                CellState::Dead,
+            )),
+            Config::new("B03/S23", 2, 2, 2),
+        ];
+
+        for config in configs {
+            let mut enabled_world = World::new(config.clone()).unwrap();
+            let background: Vec<CellState> = (0..config.period as i32)
+                .flat_map(|t| {
+                    std::iter::repeat_n(
+                        enabled_world.rule.background(t),
+                        (config.width * config.height) as usize,
+                    )
+                })
+                .collect();
+            assert!(!front_coords(&enabled_world).is_empty());
+            let enabled = collect_box_solutions(&mut enabled_world, 7);
+            assert!(
+                !enabled.contains(&background),
+                "front pruning should never report an all-background solution"
+            );
+
+            let mut disabled_world = World::new(config.clone().with_disable_front(true)).unwrap();
+            assert!(front_coords(&disabled_world).is_empty());
+            assert_eq!(disabled_world.front_count, 1);
+            assert!(disabled_world.config().is_plain());
+            let disabled = collect_box_solutions(&mut disabled_world, 7);
+
+            assert!(
+                disabled.contains(&background),
+                "disable_front must find the all-background solution for {config:?}"
+            );
+
+            // Every solution found with front pruning is still found without
+            // it, and strictly more solutions appear.
+            for solution in &enabled {
+                assert!(disabled.contains(solution));
+            }
+            assert!(disabled.len() > enabled.len());
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn test_disable_front_round_trip_through_serde() {
+        let config = Config::new("B3/S23", 3, 3, 2)
+            .with_skip_subperiod(false)
+            .with_disable_front(true);
+        let mut world = World::new(config).unwrap();
+        world.search(Some(37));
+
+        let mut world2 = World::try_from(world.to_serde()).unwrap();
+        assert!(world2.config().disable_front);
+        assert_eq!(world2.front_count, 1);
+        assert!(front_coords(&world2).is_empty());
+
+        let first = collect_box_solutions(&mut world, 100_000);
+        let second = collect_box_solutions(&mut world2, 100_000);
+        assert!(!first.is_empty());
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn test_disable_front_survives_increase_world_size() {
+        let mut world =
+            World::new(Config::new("B3/S23", 3, 3, 1).with_disable_front(true)).unwrap();
+        world.increase_world_size().unwrap();
+        assert!(world.config().disable_front);
+        assert_eq!(world.front_count, 1);
+        assert!(front_coords(&world).is_empty());
+    }
+
     #[test]
     fn test_known_cells_are_excluded_from_search_order() {
         let world = World::new(
@@ -2637,6 +2769,35 @@ mod test {
         let mut world = World::new(config).unwrap();
         world.search(None);
         assert_eq!(world.status(), Status::Solved);
+    }
+
+    #[test]
+    fn test_miri_disable_front() {
+        // Exhaustively search a tiny 2x2 world with the front disabled to
+        // exercise set/unset and backtracking paths with is_front all false.
+        let config = Config::new("B3/S23", 2, 2, 1).with_disable_front(true);
+        let mut world = World::new(config).unwrap();
+        assert_eq!(world.front_count, 1);
+        assert!(front_coords(&world).is_empty());
+        while world.search(None) == Status::Solved {
+            assert_eq!(world.front_count, 1);
+        }
+        assert_eq!(world.status(), Status::NoSolution);
+        assert_eq!(world.front_count, 1);
+
+        #[cfg(feature = "serde")]
+        {
+            let mut world =
+                World::new(Config::new("B3/S23", 2, 2, 1).with_disable_front(true)).unwrap();
+            world.search(Some(3));
+            let mut world2 = World::try_from(world.to_serde()).unwrap();
+            assert_eq!(world2.front_count, 1);
+            while world2.search(None) == Status::Solved {
+                assert_eq!(world2.front_count, 1);
+            }
+            assert_eq!(world2.status(), Status::NoSolution);
+            assert_eq!(world2.front_count, 1);
+        }
     }
 
     #[test]

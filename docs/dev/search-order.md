@@ -18,8 +18,9 @@ halving of the automatic orders:
 - diagonal: anti-diagonals ascending, then columns ascending.
 
 The front definition in `init_front()` depends only on the search-order
-category and geometry, not on the traversal direction. See
-[`front.md`](front.md) for the front proof.
+category and geometry, not on the traversal direction (`disable_front`
+disables front pruning entirely). See [`front.md`](front.md) for the front
+proof.
 
 ## Reverse search order
 

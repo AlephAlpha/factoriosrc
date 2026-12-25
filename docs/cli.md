@@ -31,6 +31,7 @@ Common search options:
 | `--reduce-max-population` | Lower the population bound as solutions are found. |
 | `--skip-subperiod <BOOL>` | Skip patterns with a smaller fundamental period (default `true`). |
 | `--skip-subsymmetry <BOOL>` | Skip patterns with a larger symmetry group (default `false`). |
+| `--disable-front <BOOL>` | Disable non-empty front pruning (default `false`). |
 | `-k, --known-cell <X,Y,T,STATE>` | Add a known cell; repeatable. |
 | `--known-cells-file <PATH>` | Read known cells from a file. |
 

@@ -142,6 +142,7 @@ const fn config_field_help(field: ConfigField) -> &'static str {
         ConfigField::ReduceMaxPopulation => ConfigHelpField::ReduceMaxPopulation.short_help(),
         ConfigField::SkipSubperiod => ConfigHelpField::SkipSubperiod.short_help(),
         ConfigField::SkipSubsymmetry => ConfigHelpField::SkipSubsymmetry.short_help(),
+        ConfigField::DisableFront => ConfigHelpField::DisableFront.short_help(),
         ConfigField::KnownCells => ConfigHelpField::KnownCells.short_help(),
         ConfigField::IncreaseWorldSize => SearchControlHelpField::IncreaseWorldSize.short_help(),
         ConfigField::NoStop => SearchControlHelpField::NoStop.short_help(),

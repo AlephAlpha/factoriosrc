@@ -59,6 +59,7 @@ Long-term direction: after the search core and interfaces mature, factoriosrc ma
   - [ ] Configurable probability for random guessing ([rlifesrc#180](https://github.com/AlephAlpha/rlifesrc/issues/180)).
   - [ ] Output results as apgcode alongside RLE.
   - [ ] Import known cells from RLE strings (like rlifesrc's RLE input); currently known cells are entered as `x,y,t,state` or by clicking.
+  - [x] Option to disable non-empty front pruning (`disable_front`, default off).
 - [x] A seedable RNG ([rlifesrc#183](https://github.com/AlephAlpha/rlifesrc/issues/183)).
   - [x] Use an RNG with `serde` support so its state can be saved and loaded.
 - [ ] More user-friendly UI.

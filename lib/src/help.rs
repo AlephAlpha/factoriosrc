@@ -55,6 +55,8 @@ pub enum ConfigHelpField {
     SkipSubperiod,
     /// The skip-subsymmetry field.
     SkipSubsymmetry,
+    /// The disable-front field.
+    DisableFront,
 }
 
 impl ConfigHelpField {
@@ -86,6 +88,7 @@ impl ConfigHelpField {
             Self::ReduceMaxPopulation,
             Self::SkipSubperiod,
             Self::SkipSubsymmetry,
+            Self::DisableFront,
         ]
         .into_iter()
     }
@@ -132,6 +135,7 @@ impl ConfigHelpField {
             Self::ReduceMaxPopulation => "Reduce max population",
             Self::SkipSubperiod => "Skip subperiod",
             Self::SkipSubsymmetry => "Skip subsymmetry",
+            Self::DisableFront => "Disable front",
         }
     }
 
@@ -187,6 +191,9 @@ impl ConfigHelpField {
             Self::SkipSubsymmetry => {
                 "Skip patterns whose symmetry group properly contains the configured symmetry."
             }
+            Self::DisableFront => {
+                "Disable non-empty front pruning, allowing all-background patterns."
+            }
         }
     }
 
@@ -217,6 +224,7 @@ impl ConfigHelpField {
             Self::ReduceMaxPopulation => "reduce_max_population",
             Self::SkipSubperiod => "skip_subperiod",
             Self::SkipSubsymmetry => "skip_subsymmetry",
+            Self::DisableFront => "disable_front",
         }
     }
 
@@ -352,7 +360,8 @@ mod tests {
         let fields: Vec<_> = ConfigHelpField::iter().collect();
         assert!(fields.contains(&ConfigHelpField::RuleString));
         assert!(fields.contains(&ConfigHelpField::KnownCells));
-        assert_eq!(fields.len(), 24);
+        assert!(fields.contains(&ConfigHelpField::DisableFront));
+        assert_eq!(fields.len(), 25);
     }
 
     #[test]
@@ -404,6 +413,11 @@ mod tests {
             SearchOrder::Diagonal
                 .long_help()
                 .contains("This is useful for finding diagonal spaceships.")
+        );
+        assert!(
+            ConfigHelpField::DisableFront
+                .long_help()
+                .contains("non-empty front optimization")
         );
     }
 }

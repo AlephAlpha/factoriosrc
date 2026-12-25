@@ -78,6 +78,7 @@ pub enum ConfigField {
     ReduceMaxPopulation,
     SkipSubperiod,
     SkipSubsymmetry,
+    DisableFront,
     KnownCells,
     IncreaseWorldSize,
     NoStop,
@@ -106,6 +107,7 @@ impl ConfigField {
             Self::ReduceMaxPopulation,
             Self::SkipSubperiod,
             Self::SkipSubsymmetry,
+            Self::DisableFront,
             Self::KnownCells,
             Self::IncreaseWorldSize,
             Self::NoStop,
@@ -146,6 +148,7 @@ impl ConfigField {
             Self::ReduceMaxPopulation => "Reduce pop",
             Self::SkipSubperiod => "Skip subperiod",
             Self::SkipSubsymmetry => "Skip subsymmetry",
+            Self::DisableFront => "Disable front",
             Self::KnownCells => "Known cells",
             Self::IncreaseWorldSize => "Increase size",
             Self::NoStop => "No stop",
@@ -187,6 +190,7 @@ impl ConfigField {
                 | Self::ReduceMaxPopulation
                 | Self::SkipSubperiod
                 | Self::SkipSubsymmetry
+                | Self::DisableFront
                 | Self::IncreaseWorldSize
                 | Self::NoStop
         )
@@ -292,6 +296,7 @@ impl ConfigState {
             ConfigField::ReduceMaxPopulation => cfg.reduce_max_population.to_string(),
             ConfigField::SkipSubperiod => cfg.skip_subperiod.to_string(),
             ConfigField::SkipSubsymmetry => cfg.skip_subsymmetry.to_string(),
+            ConfigField::DisableFront => cfg.disable_front.to_string(),
             ConfigField::KnownCells => format!("{}", cfg.known_cells.len()),
             ConfigField::IncreaseWorldSize => self.increase_world_size.to_string(),
             ConfigField::NoStop => self.no_stop.to_string(),
@@ -494,6 +499,9 @@ impl ConfigState {
             }
             ConfigField::SkipSubsymmetry => {
                 self.working_config.skip_subsymmetry = !self.working_config.skip_subsymmetry;
+            }
+            ConfigField::DisableFront => {
+                self.working_config.disable_front = !self.working_config.disable_front;
             }
             ConfigField::PhaseSaving => {
                 self.working_config.phase_saving = !self.working_config.phase_saving;
@@ -1848,6 +1856,11 @@ mod tests {
 
         state.cycle_field(ConfigField::NoStop, true);
         assert!(state.no_stop);
+
+        assert_eq!(state.field_value(ConfigField::DisableFront), "false");
+        state.cycle_field(ConfigField::DisableFront, true);
+        assert!(state.working_config.disable_front);
+        assert_eq!(state.field_value(ConfigField::DisableFront), "true");
     }
 
     #[test]
@@ -2047,10 +2060,12 @@ mod tests {
         config.remove("skip_subperiod").unwrap();
         config.remove("skip_subsymmetry").unwrap();
         config.remove("reverse_search_order").unwrap();
+        config.remove("disable_front").unwrap();
         let loaded = App::parse_saved_json(&value.to_string()).unwrap();
         assert!(loaded.world.config().skip_subperiod);
         assert!(!loaded.world.config().skip_subsymmetry);
         assert!(!loaded.world.config().reverse_search_order);
+        assert!(!loaded.world.config().disable_front);
     }
 
     #[test]

@@ -111,6 +111,22 @@ That means:
 This is why `front_count` is the value used for pruning, while `is_front` is just the structural
 definition of the front.
 
+## Disabling the front (`disable_front`)
+
+`Config::disable_front` (default `false`) turns off front pruning entirely: `init_front()` marks
+no cell as `is_front` (no strengthened front and no fallback) and sets `front_count` to the
+sentinel value `1`. Since `set_cell()` and `unset_cell()` only update `front_count` for `is_front`
+cells, it never changes and `front_count == 0` in `check_affected()` never fires. The `PLAIN` hot
+path and `Config::is_plain()` are unchanged.
+
+`try_from_serde` keeps this sentinel instead of restoring `front_count` from `WorldSerde`, and
+`increase_world_size()` preserves `disable_front` through `config`. Old saves load with `false`.
+
+While `disable_front` is `true`, no cell may have `is_front = true` and `front_count` must stay
+nonzero. With `skip_subperiod`, `skip_subsymmetry`, and `reduce_max_population` also inactive,
+every valid assignment is enumerated exactly once (including all-background), and
+`lib/tests/completeness.rs` checks exact multiset equality instead of class coverage.
+
 ## B0 rules
 
 A rule contains `B0` when a dead cell with no living neighbors becomes alive in the next

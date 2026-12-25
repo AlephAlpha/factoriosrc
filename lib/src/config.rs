@@ -402,6 +402,18 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub skip_subsymmetry: bool,
 
+    /// Whether to disable the non-empty front optimization.
+    ///
+    /// When `true`, front pruning is disabled so all-background patterns and
+    /// translations can be found. Useful for differential testing. The
+    /// default is `false`.
+    #[cfg_attr(
+        feature = "clap",
+        arg(long, action = clap::ArgAction::Set, value_name = "BOOL", default_value_t = false)
+    )]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub disable_front: bool,
+
     /// Upper bound of the population of the pattern.
     ///
     /// If the period is greater than 1, then this is the upper bound of the minimum population
@@ -450,6 +462,7 @@ impl Config {
             known_cells: Vec::new(),
             skip_subperiod: true,
             skip_subsymmetry: false,
+            disable_front: false,
             max_population: None,
             reduce_max_population: false,
         }
@@ -636,6 +649,16 @@ impl Config {
     #[must_use]
     pub const fn with_skip_subsymmetry(mut self, skip_subsymmetry: bool) -> Self {
         self.skip_subsymmetry = skip_subsymmetry;
+        self
+    }
+
+    /// Set whether to disable the non-empty front optimization.
+    ///
+    /// See [`disable_front`](Config::disable_front) for more details.
+    #[inline]
+    #[must_use]
+    pub const fn with_disable_front(mut self, disable_front: bool) -> Self {
+        self.disable_front = disable_front;
         self
     }
 

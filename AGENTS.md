@@ -15,6 +15,9 @@
 - Do not run `git commit` unless the user explicitly permits that specific commit.
 - When a commit is explicitly permitted, use a single GitHub emoji shortcode (text that starts and ends with `:`, for example `:bug:`) as the entire commit message.
 
+## Style
+- Match the length and tone of surrounding human-readable text (docs, comments, help strings, `CHANGELOG.md`, `ROADMAP.md`); do not add a long item to a list of short ones.
+
 ## Verify
 - Normal CI uses stable Rust. Only Miri setup/tests need nightly.
 - After making changes, run `cargo fmt` to format the code before committing.

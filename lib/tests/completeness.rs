@@ -18,6 +18,9 @@
 //!   least one engine solution (completeness up to the intended front
 //!   optimization). The trivial all-background pattern is always excluded,
 //!   because the non-empty-front optimization always rejects it.
+//! - When `Config::disable_front` is enabled, front pruning excludes nothing,
+//!   so the engine's solutions must equal the oracle's valid assignments
+//!   exactly as a multiset, with no equivalence-class quotient.
 
 use ca_rules2::{Rule as ParsedRule, parse_rule as parse_rule_str};
 use factoriosrc_lib::{
@@ -459,6 +462,20 @@ fn assert_complete(config: &Config) {
         );
     }
 
+    // With front pruning disabled, every valid assignment must be enumerated
+    // exactly once, without any equivalence-class quotient.
+    if config.disable_front && !config.reduce_max_population {
+        let mut sorted_expected = expected.clone();
+        let mut sorted_solutions = solutions.clone();
+        sorted_expected.sort_unstable();
+        sorted_solutions.sort_unstable();
+        assert_eq!(
+            sorted_solutions, sorted_expected,
+            "with disable_front, engine must enumerate exactly the oracle's valid assignments for {config:?}"
+        );
+        return;
+    }
+
     // Only the trivial all-background pattern may be excluded by the
     // non-empty-front optimization before applying the equivalence classes.
     let nontrivial: Vec<Vec<u8>> = expected
@@ -792,6 +809,128 @@ fn test_oracle_reverse_search_order() {
 }
 
 #[test]
+fn test_oracle_disable_front() {
+    // With the front disabled, even all-background patterns and every
+    // translation/symmetric variant must be enumerated exactly once.
+    assert_complete(&Config::new("B3/S23", 3, 3, 1).with_disable_front(true));
+    assert_complete(
+        &Config::new("B3/S23", 2, 2, 2)
+            .with_disable_front(true)
+            .with_skip_subperiod(false),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 2, 1)
+            .with_disable_front(true)
+            .with_search_order(SearchOrder::RowFirst),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 2, 3, 1)
+            .with_disable_front(true)
+            .with_search_order(SearchOrder::ColumnFirst)
+            .with_reverse_search_order(),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_search_order(SearchOrder::Diagonal),
+    );
+
+    // Symmetries, transformations, and translations still apply and do not
+    // cause duplicate enumeration of symmetric solutions.
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_symmetry(Symmetry::D8),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_symmetry(Symmetry::D2H),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_transformation(Transformation::S1),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_transformation(Transformation::R2)
+            .with_symmetry(Symmetry::C2),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_translations(-1, 1),
+    );
+
+    // Known cells, diagonal width, population bounds, and skip options.
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_known_cells([
+                KnownCell::new(0, 0, 0, CellState::Dead),
+                KnownCell::new(1, 1, 0, CellState::Alive),
+            ]),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_diagonal_width(1),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_disable_front(true)
+            .with_max_population(2),
+    );
+    assert_complete(
+        &Config::new("B3/S23", 2, 2, 2)
+            .with_disable_front(true)
+            .with_skip_subsymmetry(true),
+    );
+
+    // Experimental search modes must also enumerate the exact same multiset.
+    for config in [
+        Config::new("B3/S23", 3, 3, 1).with_disable_front(true),
+        Config::new("B2a/S12", 2, 2, 1).with_disable_front(true),
+        Config::new("MAPHmlphg", 2, 2, 1).with_disable_front(true),
+        Config::new("B03/S23", 2, 2, 2).with_disable_front(true),
+        Config::new("B0/S8", 2, 2, 1).with_disable_front(true),
+        Config::new("B2/S/3", 2, 2, 1).with_disable_front(true),
+        Config::new("3457/357/5", 2, 2, 1).with_disable_front(true),
+    ] {
+        assert_complete(&config);
+        assert_complete(&config.clone().with_phase_saving());
+        assert_complete(&config.clone().with_activity());
+    }
+    for config in [
+        Config::new("B3/S23", 3, 3, 1).with_disable_front(true),
+        Config::new("B03/S23", 2, 2, 2).with_disable_front(true),
+    ] {
+        assert_complete(&config.clone().with_lookahead());
+        assert_complete(&config.clone().with_nogood());
+        assert_complete(&config.clone().with_backjump());
+        assert_complete(&config.clone().with_nogood().with_backjump());
+    }
+
+    // Pinning every cell to the background yields the trivial solution iff
+    // front pruning is disabled.
+    let mut pinned = Config::new("B3/S23", 2, 2, 1);
+    for y in 0..2 {
+        for x in 0..2 {
+            pinned
+                .known_cells
+                .push(KnownCell::new(x, y, 0, CellState::Dead));
+        }
+    }
+    assert_eq!(engine_solutions(&pinned).len(), 0);
+    assert_eq!(
+        engine_solutions(&pinned.clone().with_disable_front(true)).len(),
+        1
+    );
+}
+
+#[test]
 fn test_oracle_skip_options() {
     assert_complete(&Config::new("B3/S23", 3, 3, 2).with_skip_subperiod(false));
     assert_complete(&Config::new("B3/S23", 2, 2, 2).with_skip_subperiod(false));
@@ -987,6 +1126,7 @@ fn random_config(rng: &mut SmallRng, rule_str: &str, max_free: usize) -> Option<
     config.skip_subperiod = rng.below(3) != 0;
     config.skip_subsymmetry = rng.below(3) == 0;
     config.reverse_search_order = rng.below(4) == 0;
+    config.disable_front = rng.below(4) == 0;
 
     if config.check().is_err() {
         return None;

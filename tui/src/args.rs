@@ -419,6 +419,34 @@ mod tests {
     }
 
     #[test]
+    fn cli_parses_disable_front_bool_option() {
+        let default_args = Cli::try_parse_from(["factoriosrc-tui", "new", "3", "3", "1"]).unwrap();
+        match default_args.command {
+            Command::New(new_args) => assert!(!new_args.config.disable_front),
+            Command::Load(_) => panic!("expected new subcommand"),
+        }
+
+        for value in ["true", "false"] {
+            let args = Cli::try_parse_from([
+                "factoriosrc-tui",
+                "new",
+                "3",
+                "3",
+                "1",
+                "--disable-front",
+                value,
+            ])
+            .unwrap();
+            match args.command {
+                Command::New(new_args) => {
+                    assert_eq!(new_args.config.disable_front, value == "true");
+                }
+                Command::Load(_) => panic!("expected new subcommand"),
+            }
+        }
+    }
+
+    #[test]
     fn cli_help_groups() {
         let command = Cli::command();
         let new = command
@@ -465,6 +493,7 @@ mod tests {
             "seed",
             "max-population",
             "reduce-max-population",
+            "disable-front",
             "known-cell",
             "known-cells-file",
         ] {

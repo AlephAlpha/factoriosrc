@@ -65,6 +65,7 @@ For rotations, a nonzero translation would move the rotation center away from th
 - **Reduce max population**: after finding a solution, lower the bound to its population minus one to search for smaller patterns.
 - **Skip subperiod**: skip patterns whose fundamental period is smaller than the configured period (default on).
 - **Skip subsymmetry**: skip patterns whose symmetry group properly contains the configured symmetry (default off).
+- **Disable front**: disable non-empty front pruning (default off), allowing all-background patterns and all translations. Useful for differential testing.
 - **Known cells**: cells pinned before the search. See below.
 - **Experimental search options** (`--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, `--nogood-capacity`, `--activity`): disabled by default. None is a general speedup over the plain search; they are workload-dependent and may be slower. Lookahead, backjumping, and nogoods require two-state rules. See `factoriosrc-tui new --help` and the GUI Help window for field descriptions.
 

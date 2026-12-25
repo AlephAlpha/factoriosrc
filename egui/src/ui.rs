@@ -897,6 +897,11 @@ impl App {
                                     .on_hover_text(ConfigHelpField::SkipSubsymmetry.short_help());
                                 ui.checkbox(&mut config.skip_subsymmetry, "");
                                 ui.end_row();
+
+                                ui.label("disable front")
+                                    .on_hover_text(ConfigHelpField::DisableFront.short_help());
+                                ui.checkbox(&mut config.disable_front, "");
+                                ui.end_row();
                             });
 
                         if config.requires_no_diagonal_width() {
