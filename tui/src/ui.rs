@@ -1,4 +1,4 @@
-use crate::app::{App, ConfigField, Mode, ViewportOffset};
+use crate::app::{App, ConfigField, MarkRleInput, Mode, ViewportOffset};
 use crate::layout::{
     centered_popup_rect, clamp_scroll_offset, split_grid_scrollable_area, split_main_layout,
     split_mark_layout, split_scrollable_area, split_vertical_scrollable_area,
@@ -109,6 +109,7 @@ const fn help_text() -> &'static str {
      [Arrows]        Move the cursor\n\
      [PgUp]/[PgDn]   Move by one visible page\n\
      [Space]         Cycle unknown -> alive -> dead -> unknown\n\
+     [i]             Import RLE (terminal paste supported)\n\
      [Enter]         Save known-cell edits and return\n\
      \n\
      General\n\
@@ -866,15 +867,19 @@ impl App {
         // Top bar: status.
         let known_count = state.known_cells.len();
         let gen_str = format!("{}/{}", self.generation, period.saturating_sub(1));
-        let top_text = format!(
+        let mut top_text = format!(
             "Known: {} cell(s)  |  Position: ({}, {})  |  Gen: {}",
             known_count, state.cursor_x, state.cursor_y, gen_str,
         );
+        if let Some(message) = &state.status_message {
+            top_text.push_str("  |  ");
+            top_text.push_str(message);
+        }
         frame.render_widget(Paragraph::new(top_text).style(palette.chrome), layout.top);
 
         // Bottom bar: keybindings.
         let bottom_text =
-            "[Arrows] move  [PgUp/PgDn] page  [=/-] gen  [Space] cycle  [Enter] save  [Esc] cancel";
+            "[Arrows] move  [=/-] gen  [Space] cycle  [i] RLE  [Enter] save  [Esc] cancel";
         frame.render_widget(
             Paragraph::new(bottom_text).style(palette.chrome_muted),
             layout.bottom,
@@ -955,6 +960,81 @@ impl App {
             scroll.body.width,
             viewport_x,
             palette,
+        );
+
+        if let Some(input) = &state.rle_input {
+            render_mark_rle_popup(frame, area, input);
+        }
+    }
+}
+
+/// Render the RLE import popup on top of the mark-known-cells grid.
+fn render_mark_rle_popup(frame: &mut Frame, area: Rect, input: &MarkRleInput) {
+    let palette = Palette::new();
+    let width = area.width.min(76);
+    let height = area.height.min(18);
+    if width < 8 || height < 6 {
+        return;
+    }
+    let rect = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Block::bordered()
+            .border_style(palette.border)
+            .title("Import RLE known cells"),
+        rect,
+    );
+
+    let inner = rect.inner(Margin {
+        vertical: 1,
+        horizontal: 1,
+    });
+    let [top, middle, bottom] = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Min(1),
+        Constraint::Length(2),
+    ])
+    .areas(inner);
+
+    let mode_label = if input.replace {
+        "Replace gens"
+    } else {
+        "Merge"
+    };
+    let top_text = Text::from(vec![
+        Line::from(vec![
+            Span::styled("Start gen: ", palette.accent),
+            Span::styled(input.start_t.to_string(), palette.emphasis),
+            Span::styled("   Mode: ", palette.accent),
+            Span::styled(mode_label, palette.emphasis),
+        ]),
+        Line::from(Span::styled(
+            "Left/Right: gen  Tab: merge/replace",
+            palette.guessed_dead,
+        )),
+    ]);
+    frame.render_widget(Paragraph::new(top_text), top);
+
+    let inner_width = middle.width.max(1);
+    let display = format!("{}_", input.buffer);
+    let wrapped = wrap_text_lines(&display, inner_width);
+    let start = wrapped.len().saturating_sub(middle.height as usize);
+    let visible: Vec<Line<'static>> = wrapped.into_iter().skip(start).collect();
+    frame.render_widget(Paragraph::new(Text::from(visible)), middle);
+
+    if let Some(error) = &input.error {
+        frame.render_widget(Paragraph::new(error.as_str()).style(palette.danger), bottom);
+    } else {
+        frame.render_widget(
+            Paragraph::new("? unknown  b dead  o alive  ! next gen\nEnter apply  Esc close")
+                .style(palette.guessed_dead),
+            bottom,
         );
     }
 }
@@ -1043,6 +1123,31 @@ impl Widget for Rle<'_> {
                         .set_style(palette.guessed_dead);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::MarkRleInput;
+
+    #[test]
+    fn mark_rle_popup_renders_on_small_and_large_areas() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let input = MarkRleInput {
+            buffer: "x = 10, y = 2\n?o?b!".to_string(),
+            start_t: 0,
+            replace: false,
+            error: Some("example error".to_string()),
+        };
+        for (w, h) in [(120, 30), (30, 10), (6, 4)] {
+            let backend = TestBackend::new(w, h);
+            let mut terminal = Terminal::new(backend).unwrap();
+            terminal
+                .draw(|frame| render_mark_rle_popup(frame, frame.area(), &input))
+                .unwrap();
         }
     }
 }

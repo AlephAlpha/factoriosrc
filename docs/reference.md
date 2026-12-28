@@ -75,9 +75,28 @@ Known cells are given as `x,y,t,state`, where `x`/`y` are cell coordinates insid
 
 From the CLI, repeat `-k/--known-cell`, or use `--known-cells-file PATH`. A known-cells file has one `x,y,t,state` entry per line; blank lines and lines starting with `#` are ignored.
 
+Known cells can also be imported from RLE with `--known-cells-rle STRING` or `--known-cells-rle-file PATH`, placed at `(0, 0)` starting at generation `0`:
+
+- `?` leaves a cell unknown; `b` or `.` pins dead and `o` pins alive. `A`..`Z` pin states 1..26 (`A` is `o`), and `p`..`y` prefixes pin higher Golly states (`pA` is 25).
+- Blocks separated by `!` map to generations `0, 1, ...`. Newlines inside a block are just whitespace.
+- With both `x = W` and `y = H` in the header, omitted cells inside that `W` by `H` box are pinned dead and only `?` stays unknown. Without both fields, omitted cells stay unknown.
+- `#` comment lines are skipped, and `rule` in the header is ignored (it does not change the configured rule).
+
+Example (`?o?` on generation 0 and `o` on generation 1):
+
+```rle
+x = 3, y = 1
+?o?!o!
+```
+
 In the TUI, select **Known cells** in the configuration form to open the known-cells editor. In the desktop GUI and web UI, use **Edit known cells** in the configuration sidebar. Click a cell to cycle `? -> o -> . -> ?`; dragging paints with the same starting result.
 
-Cell constraints are checked against the world size and period. All known cells must lie inside the current world.
+The editors accept the same RLE syntax (including Generations dying-state letters, which click-cycling does not set) and skip out-of-bounds imported cells with a count:
+
+- **TUI**: press `i` (or paste directly) for the RLE popup. `Left`/`Right` set `start gen`, `Tab` switches Merge/Replace, `Enter` imports, and `Esc` closes the popup.
+- **GUI / web UI**: expand **Import / export RLE** in the Known Cells window to paste RLE (`Ctrl+V`/browser paste works) and choose offsets, Merge, or Replace gens. **Load current gen into text** loads the current generation for text editing; click **Apply** on the window to save.
+
+Cell constraints are checked against the world size and period; all known cells in the final configuration must lie inside the current world.
 
 ## Interface notes
 

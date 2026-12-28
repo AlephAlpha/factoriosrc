@@ -41,7 +41,7 @@ impl MouseInput {
 }
 
 /// Terminal events.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TermEvent {
     /// Key press event.
     KeyPress(KeyCode),
@@ -49,6 +49,8 @@ pub enum TermEvent {
     Mouse(MouseInput),
     /// Terminal resize event.
     Resize,
+    /// Bracketed paste event.
+    Paste(String),
 }
 
 /// Terminal events handler.
@@ -73,6 +75,9 @@ impl EventHandler {
                     }
                     Event::Resize(_, _) => {
                         tx.send(TermEvent::Resize)?;
+                    }
+                    Event::Paste(text) => {
+                        tx.send(TermEvent::Paste(text))?;
                     }
                     Event::Mouse(mouse) => {
                         if let Some(mouse) = MouseInput::from_crossterm(mouse) {

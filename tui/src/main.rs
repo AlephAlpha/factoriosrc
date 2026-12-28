@@ -134,7 +134,7 @@ fn main() -> Result<()> {
     match args.command {
         Command::New(new_args) => {
             if new_args.no_tui || !use_tui {
-                run_no_tui_new(new_args)?;
+                run_no_tui_new(*new_args)?;
             } else {
                 let mut tui = Tui::new(Command::New(new_args))?;
                 tui.run()?;

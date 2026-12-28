@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format is concise a
 - `skip_subperiod` (default `true`) and `skip_subsymmetry` (default `false`) configuration fields, CLI flags (`--skip-subperiod <BOOL>`, `--skip-subsymmetry <BOOL>`), TUI fields, and GUI checkboxes. Old save files without these fields load with the documented defaults.
 - `reverse_search_order` configuration field, `--reverse-search-order` CLI flag, TUI field, and GUI checkbox. It reverses the spatial traversal while keeping ascending generations within each cell; the front optimization is unchanged.
 - `disable_front` configuration field (default `false`), `--disable-front <BOOL>` CLI option, TUI field, and GUI/web checkbox. It disables non-empty front pruning so all-background patterns and all translations can be found.
+- RLE import for known cells via `--known-cells-rle` and `--known-cells-rle-file`, and in the TUI and GUI known-cells editors (`?` leaves a cell unknown and `!` separates generations).
 - `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
 
 ### Changed

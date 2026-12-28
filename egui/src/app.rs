@@ -8,7 +8,10 @@ use crate::{
 use documented::{Documented, DocumentedFields};
 use eframe::{App as EframeApp, Frame, glow::Context as GlowContext};
 use egui::{CentralPanel, Context, Panel, Ui};
-use factoriosrc_lib::{CellState, Config, KnownCell, Status};
+use factoriosrc_lib::{
+    CellState, Config, KnownCell, RleImportOptions, RleMergeMode, Status, format_known_cells_rle,
+    import_known_cells_rle,
+};
 #[cfg(feature = "save")]
 use serde::{Deserialize, Serialize};
 #[cfg(all(feature = "save", not(target_arch = "wasm32")))]
@@ -100,6 +103,18 @@ pub struct KnownCellsEditor {
     pub last_drag_cell: Option<(u32, u32, u32)>,
     /// Number of cells trimmed on the last synchronization.
     pub last_trimmed: usize,
+    /// Text buffer for RLE import/export.
+    pub rle_buffer: String,
+    /// Generation assigned to the first RLE block on import.
+    pub rle_start_t: u32,
+    /// Horizontal offset for RLE import.
+    pub rle_offset_x: i32,
+    /// Vertical offset for RLE import.
+    pub rle_offset_y: i32,
+    /// Last RLE import error, if any.
+    pub rle_error: Option<String>,
+    /// Last RLE import summary, if any.
+    pub rle_summary: Option<String>,
 }
 
 /// The main struct of the application.
@@ -531,13 +546,76 @@ impl App {
     /// Open the known-cells editor.
     pub fn open_known_cells_editor(&mut self) {
         let period = self.config.config.period.max(1);
+        let generation = (self.generation.max(0) as u32).min(period - 1);
         self.known_cells_editor = Some(KnownCellsEditor {
-            generation: (self.generation.max(0) as u32).min(period - 1),
+            generation,
             known_cells: self.config.config.known_cells.clone(),
             drag_target: None,
             last_drag_cell: None,
             last_trimmed: 0,
+            rle_buffer: String::new(),
+            rle_start_t: generation,
+            rle_offset_x: 0,
+            rle_offset_y: 0,
+            rle_error: None,
+            rle_summary: None,
         });
+    }
+
+    /// Put the current editor generation's known cells into the RLE text box.
+    pub fn load_editor_rle_from_current_generation(&mut self) {
+        let width = self.config.config.width;
+        let height = self.config.config.height;
+        let Some(editor) = &mut self.known_cells_editor else {
+            return;
+        };
+        editor.rle_buffer =
+            format_known_cells_rle(&editor.known_cells, width, height, editor.generation);
+        editor.rle_start_t = editor.generation;
+        editor.rle_error = None;
+        editor.rle_summary = None;
+    }
+
+    /// Import the RLE text into the editor working copy, trimming to the world.
+    pub fn import_editor_rle(&mut self, mode: RleMergeMode) {
+        let (width, height, period) = (
+            self.config.config.width,
+            self.config.config.height,
+            self.config.config.period,
+        );
+        let rule_states = self.config.config.parse_rule().ok().map(|r| r.states);
+        let Some(editor) = &mut self.known_cells_editor else {
+            return;
+        };
+        let start_t = editor.rle_start_t.min(period.saturating_sub(1));
+        editor.rle_start_t = start_t;
+        let world = if width > 0 && height > 0 && period > 0 {
+            Some((width, height, period))
+        } else {
+            None
+        };
+        let options = RleImportOptions {
+            origin_x: editor.rle_offset_x,
+            origin_y: editor.rle_offset_y,
+            start_t,
+            world,
+            reject_out_of_bounds: false,
+            rule_states,
+        };
+        match import_known_cells_rle(&mut editor.known_cells, &editor.rle_buffer, &options, mode) {
+            Ok((imported, skipped)) => {
+                editor.rle_summary = Some(if skipped > 0 {
+                    format!("Imported {imported} cells ({skipped} out-of-bounds skipped)")
+                } else {
+                    format!("Imported {imported} cells")
+                });
+                editor.rle_error = None;
+            }
+            Err(err) => {
+                editor.rle_error = Some(err.to_string());
+                editor.rle_summary = None;
+            }
+        }
     }
 
     /// Remove out-of-bounds known cells from the live configuration.
@@ -577,5 +655,94 @@ impl App {
             self.config.config.known_cells = editor.known_cells;
             self.trim_config_known_cells_to_world();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_rle_import_merge_replace_and_atomic_error() {
+        let mut app = App::default();
+        app.config.config = Config::new("B3/S23", 8, 6, 2);
+        app.generation = 1;
+        app.config.config.known_cells = vec![KnownCell::new(0, 0, 1, CellState::Dead)];
+        app.open_known_cells_editor();
+
+        {
+            let editor = app.known_cells_editor.as_mut().unwrap();
+            assert_eq!(editor.rle_start_t, 1);
+            editor.rle_buffer = "x = 3, y = 1\n?o?".to_string();
+            editor.rle_offset_x = 2;
+        }
+        app.import_editor_rle(RleMergeMode::Merge);
+        {
+            let editor = app.known_cells_editor.as_ref().unwrap();
+            assert!(editor.rle_error.is_none(), "{:?}", editor.rle_error);
+            // Existing (0,0,1) kept by Merge, (3,0,1) pinned Alive by `o`.
+            assert!(
+                editor
+                    .known_cells
+                    .contains(&KnownCell::new(0, 0, 1, CellState::Dead))
+            );
+            assert!(
+                editor
+                    .known_cells
+                    .contains(&KnownCell::new(3, 0, 1, CellState::Alive))
+            );
+            assert_eq!(editor.known_cells.len(), 2);
+        }
+
+        // Replace current generation 1 clears (0,0,1) and puts new cells there.
+        {
+            let editor = app.known_cells_editor.as_mut().unwrap();
+            editor.rle_buffer = "o!".to_string();
+            editor.rle_offset_x = 0;
+        }
+        app.import_editor_rle(RleMergeMode::Replace);
+        {
+            let editor = app.known_cells_editor.as_ref().unwrap();
+            assert_eq!(
+                editor.known_cells,
+                vec![KnownCell::new(0, 0, 1, CellState::Alive)]
+            );
+        }
+
+        // Bad RLE sets error and leaves draft untouched.
+        {
+            let editor = app.known_cells_editor.as_mut().unwrap();
+            editor.rle_buffer = "o$@".to_string();
+        }
+        app.import_editor_rle(RleMergeMode::Replace);
+        {
+            let editor = app.known_cells_editor.as_ref().unwrap();
+            assert!(editor.rle_error.is_some());
+            assert_eq!(
+                editor.known_cells,
+                vec![KnownCell::new(0, 0, 1, CellState::Alive)]
+            );
+        }
+
+        // Out-of-bounds cells are trimmed with a count summary.
+        {
+            let editor = app.known_cells_editor.as_mut().unwrap();
+            editor.rle_buffer = "12o".to_string();
+        }
+        app.import_editor_rle(RleMergeMode::Merge);
+        let editor = app.known_cells_editor.as_ref().unwrap();
+        assert!(editor.rle_summary.as_deref().unwrap().contains("skipped"));
+        assert!(editor.known_cells.iter().all(|c| c.x < 8));
+
+        // Load current generation roundtrips through Merge back to same set.
+        app.load_editor_rle_from_current_generation();
+        let before = app.known_cells_editor.as_ref().unwrap().known_cells.clone();
+        app.import_editor_rle(RleMergeMode::Replace);
+        let editor = app.known_cells_editor.as_ref().unwrap();
+        let mut after = editor.known_cells.clone();
+        after.sort_by_key(|c| (c.x, c.y, c.t));
+        let mut expected = before;
+        expected.sort_by_key(|c| (c.x, c.y, c.t));
+        assert_eq!(after, expected);
     }
 }

@@ -8,7 +8,7 @@ use egui::{
     ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit, Ui, Window, vec2,
 };
 use factoriosrc_lib::{
-    CellState, Config, ConfigHelpField, DEFAULT_EXPORT_TEMPLATE, KnownCell, NewState,
+    CellState, Config, ConfigHelpField, DEFAULT_EXPORT_TEMPLATE, KnownCell, NewState, RleMergeMode,
     SearchControlHelpField, SearchOrder, Status, Symmetry, Transformation, TranslationCondition,
 };
 
@@ -1245,6 +1245,8 @@ impl App {
         let mut open = true;
         let mut should_apply = false;
         let mut should_cancel = false;
+        let mut should_load_rle = false;
+        let mut should_import_rle: Option<RleMergeMode> = None;
 
         Window::new("Known Cells")
             .open(&mut open)
@@ -1305,6 +1307,59 @@ impl App {
                                 editor.known_cells.clear();
                             }
                         });
+
+                        CollapsingHeader::new("Import / export RLE")
+                            .id_salt("known_cells_rle_import")
+                            .show(ui, |ui| {
+                                ui.add(
+                                    TextEdit::multiline(&mut editor.rle_buffer)
+                                        .desired_rows(5)
+                                        .desired_width(f32::INFINITY)
+                                        .font(egui::TextStyle::Monospace),
+                                )
+                                .on_hover_text(help::KNOWN_CELLS_RLE_TOOLTIP);
+
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("start gen");
+                                    ui.add(Slider::new(&mut editor.rle_start_t, 0..=period - 1));
+                                    ui.label("x");
+                                    ui.add(DragValue::new(&mut editor.rle_offset_x));
+                                    ui.label("y");
+                                    ui.add(DragValue::new(&mut editor.rle_offset_y));
+                                });
+
+                                ui.horizontal_wrapped(|ui| {
+                                    if ui
+                                        .button("Merge")
+                                        .on_hover_text(help::KNOWN_CELLS_RLE_MERGE_TOOLTIP)
+                                        .clicked()
+                                    {
+                                        should_import_rle = Some(RleMergeMode::Merge);
+                                    }
+                                    if ui
+                                        .button("Replace gens")
+                                        .on_hover_text(help::KNOWN_CELLS_RLE_REPLACE_TOOLTIP)
+                                        .clicked()
+                                    {
+                                        should_import_rle = Some(RleMergeMode::Replace);
+                                    }
+                                    if ui
+                                        .button("Load current gen into text")
+                                        .on_hover_text(help::KNOWN_CELLS_RLE_LOAD_TOOLTIP)
+                                        .clicked()
+                                    {
+                                        should_load_rle = true;
+                                    }
+                                });
+
+                                if let Some(error) = &editor.rle_error {
+                                    ui.label(RichText::new(error.as_str()).color(palette.danger));
+                                } else if let Some(summary) = &editor.rle_summary {
+                                    ui.label(
+                                        RichText::new(summary.as_str()).color(palette.subtle_text),
+                                    );
+                                }
+                            });
 
                         ui.separator();
 
@@ -1478,6 +1533,15 @@ impl App {
                     }
                 });
             });
+
+        if should_load_rle {
+            self.load_editor_rle_from_current_generation();
+            ctx.request_repaint();
+        }
+        if let Some(mode) = should_import_rle {
+            self.import_editor_rle(mode);
+            ctx.request_repaint();
+        }
 
         if should_apply {
             self.apply_known_cells_editor();

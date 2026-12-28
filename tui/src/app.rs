@@ -11,8 +11,8 @@ use crossterm::event::KeyCode;
 #[cfg(not(target_arch = "wasm32"))]
 use factoriosrc_lib::save_generation;
 use factoriosrc_lib::{
-    CellState, Config, ExportFields, KnownCell, NewState, SearchOrder, Status, Symmetry, Template,
-    Transformation, World,
+    CellState, Config, ExportFields, KnownCell, NewState, RleImportOptions, RleMergeMode,
+    SearchOrder, Status, Symmetry, Template, Transformation, World, import_known_cells_rle,
 };
 use ratatui::{
     layout::{Margin, Rect},
@@ -236,6 +236,17 @@ pub struct MarkState {
     pub cursor_y: u32,
     pub known_cells: Vec<KnownCell>,
     pub viewport: ViewportOffset,
+    pub rle_input: Option<MarkRleInput>,
+    pub status_message: Option<String>,
+}
+
+/// State for the RLE import popup inside mark-known-cells mode.
+#[derive(Debug, Clone)]
+pub struct MarkRleInput {
+    pub buffer: String,
+    pub start_t: u32,
+    pub replace: bool,
+    pub error: Option<String>,
 }
 
 /// State for the configuration form.
@@ -979,9 +990,12 @@ impl App {
     }
 
     fn handle_mark_mouse_event(&mut self, mouse: MouseInput) {
-        let Some(_) = self.mark_state else {
+        let Some(state) = self.mark_state.as_ref() else {
             return;
         };
+        if state.rle_input.is_some() {
+            return;
+        }
 
         let area = self.ui_state.terminal_area;
         let layout = split_mark_layout(area);
@@ -1527,6 +1541,8 @@ impl App {
                         cursor_y: 0,
                         known_cells,
                         viewport: ViewportOffset::default(),
+                        rle_input: None,
+                        status_message: None,
                     });
                     self.mode = Mode::MarkKnown;
                 }
@@ -1586,6 +1602,19 @@ impl App {
 
     /// Handle a key event in mark-known-cells mode.
     fn handle_mark_event(&mut self, key: KeyCode) {
+        if self
+            .mark_state
+            .as_ref()
+            .is_some_and(|state| state.rle_input.is_some())
+        {
+            self.handle_mark_rle_input_event(key);
+            return;
+        }
+        if key == KeyCode::Char('i') {
+            self.open_mark_rle_popup(String::new());
+            return;
+        }
+
         let (w, h, period) = self
             .config_state
             .as_ref()
@@ -1727,18 +1756,156 @@ impl App {
         }
     }
 
+    fn mark_world_params(&self) -> (u32, u32, u32, Option<u64>) {
+        let config = self
+            .config_state
+            .as_ref()
+            .map_or_else(|| self.world.config(), |state| &state.working_config);
+        let rule_states = config.parse_rule().ok().map(|r| r.states);
+        (config.width, config.height, config.period, rule_states)
+    }
+
+    fn open_mark_rle_popup(&mut self, initial_text: String) {
+        let (_, _, period, _) = self.mark_world_params();
+        let start_t = (self.generation.max(0) as u32).min(period.saturating_sub(1));
+        if let Some(state) = &mut self.mark_state {
+            state.rle_input = Some(MarkRleInput {
+                buffer: initial_text,
+                start_t,
+                replace: false,
+                error: None,
+            });
+            state.status_message = None;
+        }
+    }
+
+    fn handle_mark_paste(&mut self, text: &str) {
+        let has_popup = self
+            .mark_state
+            .as_ref()
+            .is_some_and(|state| state.rle_input.is_some());
+        if has_popup {
+            if let Some(input) = self
+                .mark_state
+                .as_mut()
+                .and_then(|state| state.rle_input.as_mut())
+            {
+                input.buffer.push_str(text);
+                input.error = None;
+            }
+        } else {
+            self.open_mark_rle_popup(text.to_string());
+        }
+    }
+
+    fn handle_mark_rle_input_event(&mut self, key: KeyCode) {
+        if key == KeyCode::Esc {
+            if let Some(state) = &mut self.mark_state {
+                state.rle_input = None;
+            }
+            return;
+        }
+
+        if key == KeyCode::Enter {
+            self.apply_mark_rle_input();
+            return;
+        }
+
+        let (_, _, period, _) = self.mark_world_params();
+        let max_gen = period.saturating_sub(1);
+        let Some(input) = self
+            .mark_state
+            .as_mut()
+            .and_then(|state| state.rle_input.as_mut())
+        else {
+            return;
+        };
+
+        match key {
+            KeyCode::Char(c) if c.is_ascii() && !c.is_control() => {
+                input.buffer.push(c);
+                input.error = None;
+            }
+            KeyCode::Backspace => {
+                input.buffer.pop();
+                input.error = None;
+            }
+            KeyCode::Tab => {
+                input.replace = !input.replace;
+                input.error = None;
+            }
+            KeyCode::Left => {
+                input.start_t = input.start_t.saturating_sub(1);
+                input.error = None;
+            }
+            KeyCode::Right => {
+                input.start_t = input.start_t.saturating_add(1).min(max_gen);
+                input.error = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_mark_rle_input(&mut self) {
+        let (width, height, period, rule_states) = self.mark_world_params();
+        let Some(state) = &mut self.mark_state else {
+            return;
+        };
+        let Some(input) = &state.rle_input else {
+            return;
+        };
+        let start_t = input.start_t.min(period.saturating_sub(1));
+        let buffer = input.buffer.clone();
+        let mode = if input.replace {
+            RleMergeMode::Replace
+        } else {
+            RleMergeMode::Merge
+        };
+        let world = if width > 0 && height > 0 && period > 0 {
+            Some((width, height, period))
+        } else {
+            None
+        };
+        let options = RleImportOptions {
+            start_t,
+            world,
+            reject_out_of_bounds: false,
+            rule_states,
+            ..RleImportOptions::default()
+        };
+
+        match import_known_cells_rle(&mut state.known_cells, &buffer, &options, mode) {
+            Ok((imported, skipped)) => {
+                state.status_message = Some(if skipped > 0 {
+                    format!("Imported {imported} cells ({skipped} out-of-bounds skipped)")
+                } else {
+                    format!("Imported {imported} cells")
+                });
+                state.rle_input = None;
+                if period > 0 {
+                    self.generation = start_t.min(period - 1).cast_signed();
+                }
+            }
+            Err(err) => {
+                if let Some(input) = &mut state.rle_input {
+                    input.error = Some(err.to_string());
+                }
+            }
+        }
+    }
+
     /// Update the application state according to the given event.
     pub fn update(&mut self, event: TermEvent) {
         match self.mode {
             Mode::Running => match event {
                 TermEvent::KeyPress(key) => self.handle_running_key(key),
                 TermEvent::Mouse(mouse) => self.handle_search_view_mouse_event(mouse),
-                TermEvent::Resize => {}
+                TermEvent::Resize | TermEvent::Paste(_) => {}
             },
             Mode::Paused => match event {
                 TermEvent::KeyPress(key) => self.handle_paused_key(key),
                 TermEvent::Mouse(mouse) => self.handle_search_view_mouse_event(mouse),
-                TermEvent::Resize => {}
+                TermEvent::Resize | TermEvent::Paste(_) => {}
             },
             Mode::Config => match event {
                 TermEvent::KeyPress(key) => {
@@ -1747,7 +1914,7 @@ impl App {
                 TermEvent::Mouse(mouse) => {
                     self.handle_config_mouse_event(mouse);
                 }
-                TermEvent::Resize => {}
+                TermEvent::Resize | TermEvent::Paste(_) => {}
             },
             Mode::MarkKnown => match event {
                 TermEvent::KeyPress(key) => {
@@ -1755,6 +1922,9 @@ impl App {
                 }
                 TermEvent::Mouse(mouse) => {
                     self.handle_mark_mouse_event(mouse);
+                }
+                TermEvent::Paste(text) => {
+                    self.handle_mark_paste(&text);
                 }
                 TermEvent::Resize => {}
             },
@@ -1771,7 +1941,7 @@ impl App {
                 TermEvent::Mouse(mouse) => {
                     self.handle_quit_mouse_event(mouse);
                 }
-                TermEvent::Resize => {}
+                TermEvent::Resize | TermEvent::Paste(_) => {}
             },
             Mode::Usage => match event {
                 TermEvent::KeyPress(key) => match key {
@@ -1801,7 +1971,7 @@ impl App {
                 TermEvent::Mouse(mouse) => {
                     self.handle_usage_mouse_event(mouse);
                 }
-                TermEvent::Resize => {}
+                TermEvent::Resize | TermEvent::Paste(_) => {}
             },
         }
     }
@@ -1838,6 +2008,8 @@ mod tests {
             save: None,
             known_cells: Vec::new(),
             known_cells_file: None,
+            known_cells_rle: None,
+            known_cells_rle_file: None,
             format: OutputFormat::Rle,
             generation: 0,
         })
@@ -2286,5 +2458,132 @@ mod tests {
         assert_eq!(state.cursor_y, 0);
         assert_eq!(state.known_cells.len(), 1);
         assert_eq!(state.known_cells[0].state, CellState::Alive);
+    }
+
+    fn enter_mark_mode(app: &mut App) {
+        app.enter_config_mode();
+        if let Some(state) = &mut app.config_state {
+            state.focus_index = state
+                .fields
+                .iter()
+                .position(|field| *field == ConfigField::KnownCells)
+                .expect("known cells field should exist");
+        }
+        app.handle_config_event(KeyCode::Enter);
+        assert_eq!(app.mode, Mode::MarkKnown);
+    }
+
+    #[test]
+    fn mark_rle_popup_paste_merge_replace_and_mouse_isolation() {
+        let mut app = test_app();
+        enter_mark_mode(&mut app);
+
+        app.update(TermEvent::KeyPress(KeyCode::Char('i')));
+        assert!(app.mark_state.as_ref().unwrap().rle_input.is_some());
+
+        let pasted = "x = 4, y = 1\n?o?b".to_string();
+        app.update(TermEvent::Paste(pasted.clone()));
+        assert_eq!(
+            app.mark_state
+                .as_ref()
+                .unwrap()
+                .rle_input
+                .as_ref()
+                .unwrap()
+                .buffer,
+            pasted
+        );
+
+        // Mouse events must not edit cells behind an open popup.
+        app.update(TermEvent::Mouse(MouseInput {
+            action: MouseAction::LeftDown,
+            column: 1,
+            row: 2,
+        }));
+        assert!(app.mark_state.as_ref().unwrap().known_cells.is_empty());
+
+        app.update(TermEvent::KeyPress(KeyCode::Enter));
+        {
+            let state = app.mark_state.as_ref().unwrap();
+            assert!(state.rle_input.is_none());
+            assert!(
+                state
+                    .known_cells
+                    .contains(&KnownCell::new(1, 0, 0, CellState::Alive))
+            );
+            assert!(
+                state
+                    .known_cells
+                    .contains(&KnownCell::new(3, 0, 0, CellState::Dead))
+            );
+            assert_eq!(state.known_cells.len(), 2);
+            assert!(
+                state
+                    .status_message
+                    .as_deref()
+                    .unwrap()
+                    .contains("Imported 2 cells")
+            );
+        }
+
+        // Merge keeps existing cells and adds the new one; Tab switches to Replace.
+        app.update(TermEvent::KeyPress(KeyCode::Char('i')));
+        app.update(TermEvent::Paste("o".to_string()));
+        app.update(TermEvent::KeyPress(KeyCode::Enter));
+        {
+            let cells = &app.mark_state.as_ref().unwrap().known_cells;
+            assert_eq!(cells.len(), 3);
+            assert!(cells.contains(&KnownCell::new(0, 0, 0, CellState::Alive)));
+            assert!(cells.contains(&KnownCell::new(1, 0, 0, CellState::Alive)));
+            assert!(cells.contains(&KnownCell::new(3, 0, 0, CellState::Dead)));
+        }
+
+        app.update(TermEvent::KeyPress(KeyCode::Char('i')));
+        app.update(TermEvent::KeyPress(KeyCode::Tab));
+        assert!(
+            app.mark_state
+                .as_ref()
+                .unwrap()
+                .rle_input
+                .as_ref()
+                .unwrap()
+                .replace
+        );
+        app.update(TermEvent::Paste("??".to_string()));
+        app.update(TermEvent::KeyPress(KeyCode::Enter));
+        assert!(app.mark_state.as_ref().unwrap().known_cells.is_empty());
+    }
+
+    #[test]
+    fn mark_rle_popup_error_is_atomic_and_esc_closes_layer_by_layer() {
+        let mut app = test_app();
+        enter_mark_mode(&mut app);
+        app.mark_state
+            .as_mut()
+            .unwrap()
+            .known_cells
+            .push(KnownCell::new(2, 2, 0, CellState::Dead));
+
+        // Direct paste while not in the popup opens it pre-filled.
+        app.update(TermEvent::Paste("o$@".to_string()));
+        {
+            let state = app.mark_state.as_ref().unwrap();
+            let input = state.rle_input.as_ref().unwrap();
+            assert_eq!(input.buffer, "o$@");
+        }
+
+        app.update(TermEvent::KeyPress(KeyCode::Enter));
+        {
+            let state = app.mark_state.as_ref().unwrap();
+            assert!(state.rle_input.as_ref().unwrap().error.is_some());
+            assert_eq!(state.known_cells.len(), 1);
+        }
+
+        app.update(TermEvent::KeyPress(KeyCode::Esc));
+        assert!(app.mark_state.as_ref().unwrap().rle_input.is_none());
+        assert_eq!(app.mode, Mode::MarkKnown);
+
+        app.update(TermEvent::KeyPress(KeyCode::Esc));
+        assert_eq!(app.mode, Mode::Config);
     }
 }

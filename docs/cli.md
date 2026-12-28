@@ -34,6 +34,8 @@ Common search options:
 | `--disable-front <BOOL>` | Disable non-empty front pruning (default `false`). |
 | `-k, --known-cell <X,Y,T,STATE>` | Add a known cell; repeatable. |
 | `--known-cells-file <PATH>` | Read known cells from a file. |
+| `--known-cells-rle <RLE>` | Import known cells from an RLE string (`?` is unknown, `!` separates generations). |
+| `--known-cells-rle-file <PATH>` | Import known cells from an RLE file with the same syntax. |
 
 Search control and output options:
 

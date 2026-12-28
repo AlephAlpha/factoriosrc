@@ -1,5 +1,5 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
-use factoriosrc_lib::{CellState, Config, KnownCell};
+use factoriosrc_lib::{CellState, Config, KnownCell, RleImportOptions, parse_known_cells_rle};
 use std::path::PathBuf;
 
 const CLI_ABOUT: &str = "Search for oscillators, spaceships, and other patterns in Factorio and related cellular automata.";
@@ -38,7 +38,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Start a new search.
-    New(NewArgs),
+    New(Box<NewArgs>),
 
     /// Load a saved search.
     Load(LoadArgs),
@@ -139,6 +139,23 @@ pub struct NewArgs {
     /// Format: one cell per line `x,y,t,state`.
     #[arg(long, value_name = "PATH")]
     pub known_cells_file: Option<PathBuf>,
+
+    /// Import known cells from an RLE string.
+    ///
+    /// `?` leaves a cell unknown, `b`/`.` pin dead cells, and `o`/`A`..`Z` pin
+    /// alive or Generations states (`p`..`y` prefixes encode higher states).
+    /// Blocks separated by `!` map to generations starting at 0. With an
+    /// `x = ..., y = ...` header, omitted cells inside the header box are
+    /// pinned dead; without both header fields, omitted cells stay unknown.
+    /// The header `rule` is ignored and never changes the search rule.
+    #[arg(long, value_name = "RLE")]
+    pub known_cells_rle: Option<String>,
+
+    /// Import known cells from an RLE file.
+    ///
+    /// Uses the same syntax as `--known-cells-rle`.
+    #[arg(long, value_name = "PATH")]
+    pub known_cells_rle_file: Option<PathBuf>,
 
     /// Output format for non-TUI mode.
     #[arg(
@@ -361,6 +378,30 @@ impl Cli {
                     }
                 }
 
+                // Parse RLE known-cell sources (from `(0, 0)` and generation 0).
+                let mut rle_sources: Vec<(String, String)> = Vec::new();
+                if let Some(rle) = &args.known_cells_rle {
+                    rle_sources.push(("--known-cells-rle".to_string(), rle.clone()));
+                }
+                if let Some(path) = &args.known_cells_rle_file {
+                    match std::fs::read_to_string(path) {
+                        Ok(content) => rle_sources.push((path.display().to_string(), content)),
+                        Err(e) => Self::command()
+                            .error(
+                                ErrorKind::ValueValidation,
+                                format!("failed to read '{}': {e}", path.display()),
+                            )
+                            .exit(),
+                    }
+                }
+                if !rle_sources.is_empty()
+                    && let Err(message) = append_rle_known_cells(&mut args.config, &rle_sources)
+                {
+                    Self::command()
+                        .error(ErrorKind::ValueValidation, message)
+                        .exit();
+                }
+
                 if args.generation < 0 {
                     Self::command()
                         .error(
@@ -387,6 +428,27 @@ impl Cli {
 
         args
     }
+}
+
+/// Append RLE known cells from `(label, text)` sources to `config.known_cells`.
+fn append_rle_known_cells(config: &mut Config, sources: &[(String, String)]) -> Result<(), String> {
+    let world = if config.width > 0 && config.height > 0 && config.period > 0 {
+        Some((config.width, config.height, config.period))
+    } else {
+        None
+    };
+    let opts = RleImportOptions {
+        world,
+        reject_out_of_bounds: world.is_some(),
+        rule_states: config.parse_rule().ok().map(|r| r.states),
+        ..RleImportOptions::default()
+    };
+    for (label, text) in sources {
+        let (cells, _) = parse_known_cells_rle(text, &opts)
+            .map_err(|e| format!("invalid RLE known cells in '{label}': {e}"))?;
+        config.known_cells.extend(cells);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -447,6 +509,100 @@ mod tests {
     }
 
     #[test]
+    fn cli_parses_rle_flags_and_imports_cells() {
+        let args = Cli::try_parse_from([
+            "factoriosrc-tui",
+            "new",
+            "5",
+            "4",
+            "2",
+            "-r",
+            "B3/S23",
+            "--known-cells-rle",
+            "x = 3, y = 1\n?o!",
+            "--known-cells-rle-file",
+            "dummy.rle",
+        ])
+        .unwrap();
+        let Command::New(new_args) = args.command else {
+            panic!("expected new subcommand");
+        };
+        assert_eq!(
+            new_args.known_cells_rle.as_deref(),
+            Some("x = 3, y = 1\n?o!")
+        );
+        assert_eq!(
+            new_args.known_cells_rle_file.as_deref(),
+            Some(std::path::Path::new("dummy.rle"))
+        );
+
+        let mut config = new_args.config;
+        let sources = [("cli".to_string(), "x = 3, y = 1\n?o!".to_string())];
+        assert!(append_rle_known_cells(&mut config, &sources).is_ok());
+        assert!(
+            config
+                .known_cells
+                .contains(&KnownCell::new(1, 0, 0, CellState::Alive))
+        );
+        assert!(
+            config
+                .known_cells
+                .contains(&KnownCell::new(2, 0, 0, CellState::Dead))
+        );
+        assert!(!config.known_cells.iter().any(|c| c.x == 0));
+        assert_eq!(config.known_cells.len(), 2);
+        assert!(config.check().is_ok());
+
+        // Multi-generation `!` separation and conflict against existing cells.
+        let mut multi = Config::new("B3/S23", 5, 4, 2);
+        append_rle_known_cells(&mut multi, &[("s".to_string(), "o!b".to_string())]).unwrap();
+        assert!(
+            multi
+                .known_cells
+                .contains(&KnownCell::new(0, 0, 0, CellState::Alive))
+        );
+        assert!(
+            multi
+                .known_cells
+                .contains(&KnownCell::new(0, 0, 1, CellState::Dead))
+        );
+        assert!(multi.check().is_ok());
+
+        // Two sources assigning conflicting states to the same cell are
+        // caught by Config::check(), just like repeated -k flags.
+        let mut cross = Config::new("B3/S23", 5, 4, 2);
+        let sources = [
+            ("a".to_string(), "o".to_string()),
+            ("b".to_string(), "b".to_string()),
+        ];
+        assert!(append_rle_known_cells(&mut cross, &sources).is_ok());
+        assert!(matches!(
+            cross.check(),
+            Err(factoriosrc_lib::ConfigError::ConflictingKnownCells)
+        ));
+    }
+
+    #[test]
+    fn rle_sources_validate_bounds_and_rule_states() {
+        let mut config = Config::new("B3/S23", 3, 3, 1);
+        let err = append_rle_known_cells(&mut config, &[("test".to_string(), "4o".to_string())])
+            .unwrap_err();
+        assert!(err.contains("outside the world bounds"), "{err}");
+        assert!(config.known_cells.is_empty());
+
+        let err = append_rle_known_cells(&mut config, &[("test".to_string(), "B".to_string())])
+            .unwrap_err();
+        assert!(err.contains("rule with 2 states"), "{err}");
+
+        // Without positive dimensions, bounds checks defer to `Config::check`.
+        let mut unset = Config::new("B3/S23", 0, 0, 1);
+        assert!(
+            append_rle_known_cells(&mut unset, &[("test".to_string(), "o!".to_string())],).is_ok()
+        );
+        assert_eq!(unset.known_cells.len(), 1);
+    }
+
+    #[test]
     fn cli_help_groups() {
         let command = Cli::command();
         let new = command
@@ -496,6 +652,8 @@ mod tests {
             "disable-front",
             "known-cell",
             "known-cells-file",
+            "known-cells-rle",
+            "known-cells-rle-file",
         ] {
             assert_eq!(heading(&map, flag), None, "unexpected heading for --{flag}");
         }

@@ -13,6 +13,7 @@ mod error;
 mod export;
 mod help;
 mod nogood;
+mod rle;
 mod rule;
 mod search;
 mod world;
@@ -26,5 +27,9 @@ pub use export::save_generation;
 pub use export::{DEFAULT_EXPORT_TEMPLATE, ExportError, ExportFields, Template, TemplateError};
 pub use help::{ConfigHelpField, SearchControlHelpField};
 pub use nogood::{NogoodDb, NogoodStats};
+pub use rle::{
+    RleBlock, RleError, RleImportOptions, RleMergeMode, format_known_cells_rle,
+    import_known_cells_rle, parse_known_cells_rle, parse_rle,
+};
 pub use rule::{CellState, RuleTable};
 pub use world::{Coord, SearchStats, Status, World};

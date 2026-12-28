@@ -5,7 +5,9 @@ use crate::{
 };
 use arboard::Clipboard;
 use color_eyre::Result;
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::{
+    DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -30,7 +32,7 @@ impl Tui {
         let terminal = Terminal::new(backend)?;
 
         let app = match cmd {
-            Command::New(args) => App::new(args)?,
+            Command::New(args) => App::new(*args)?,
             Command::Load(args) => App::load(args)?,
         };
 
@@ -51,7 +53,8 @@ impl Tui {
         crossterm::execute!(
             self.terminal.backend_mut(),
             EnterAlternateScreen,
-            EnableMouseCapture
+            EnableMouseCapture,
+            EnableBracketedPaste
         )?;
         self.terminal.clear()?;
         self.terminal.hide_cursor()?;
@@ -67,6 +70,7 @@ impl Tui {
         disable_raw_mode()?;
         crossterm::execute!(
             self.terminal.backend_mut(),
+            DisableBracketedPaste,
             DisableMouseCapture,
             LeaveAlternateScreen
         )?;

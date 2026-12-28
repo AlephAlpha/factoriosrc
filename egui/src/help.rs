@@ -15,6 +15,14 @@ pub const KNOWN_CELLS_CLEAR_ALL_TOOLTIP: &str = "Remove all known cells from the
 pub const KNOWN_CELLS_APPLY_TOOLTIP: &str =
     "Save the working known cells back to the configuration.";
 pub const KNOWN_CELLS_CANCEL_TOOLTIP: &str = "Discard known-cells edits and close the editor.";
+pub const KNOWN_CELLS_RLE_TOOLTIP: &str =
+    "Paste or edit RLE text: ? is unknown, ! separates generations.";
+pub const KNOWN_CELLS_RLE_MERGE_TOOLTIP: &str =
+    "Overlay imported cells onto the editor draft, keeping other cells.";
+pub const KNOWN_CELLS_RLE_REPLACE_TOOLTIP: &str =
+    "Replace the covered generations in the editor draft with the imported cells.";
+pub const KNOWN_CELLS_RLE_LOAD_TOOLTIP: &str =
+    "Put the current generation's known cells into the text box as RLE.";
 pub const POPULATION_TOOLTIP: &str = "Population on the currently displayed generation.";
 pub const CHECKED_TOOLTIP: &str = "The number of state assignments made by the search so far.";
 
