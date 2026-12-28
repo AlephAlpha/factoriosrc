@@ -773,12 +773,55 @@ impl App {
         }
 
         let offset = state.scroll_offset.get();
-        let visible_lines: Vec<Line> = lines
+        let mut visible_lines: Vec<Line> = lines
             .iter()
             .skip(offset)
             .take(viewport_height)
             .cloned()
             .collect();
+
+        // Keep the tail of a focused text field visible (and the cursor inside
+        // the viewport) when the input is wider than the value column.
+        let cursor_pos = if let Some(field) = state.fields.get(state.focus_index)
+            && field.is_text_field()
+            && focused_line_index >= offset
+            && focused_line_index < offset.saturating_add(viewport_height)
+            && viewport_height > 0
+        {
+            let local = focused_line_index - offset;
+            let inner_x = scroll
+                .viewport
+                .x
+                .saturating_add(label_width)
+                .min(scroll.viewport.right());
+            let value_width = scroll.viewport.right().saturating_sub(inner_x).max(1) as usize;
+            let value_text = if state.edit_buffer.is_empty() {
+                "—".to_string()
+            } else {
+                let chars: Vec<char> = state.edit_buffer.chars().collect();
+                if chars.len() > value_width {
+                    chars[chars.len() - value_width..].iter().collect()
+                } else {
+                    state.edit_buffer.clone()
+                }
+            };
+
+            if let Some(line) = visible_lines.get_mut(local)
+                && let Some(last) = line.spans.last_mut()
+            {
+                last.content = value_text.clone().into();
+            }
+
+            let inner_y =
+                (scroll.viewport.y + local as u16).min(scroll.viewport.bottom().saturating_sub(1));
+            let end_x = inner_x.saturating_add(value_text.chars().count() as u16);
+            let cursor_x = end_x
+                .min(scroll.viewport.right().saturating_sub(1))
+                .max(scroll.viewport.x);
+            Some((cursor_x, inner_y))
+        } else {
+            None
+        };
 
         let paragraph = Paragraph::new(Text::from(visible_lines)).style(palette.text);
 
@@ -792,16 +835,8 @@ impl App {
             palette,
         );
 
-        // Cursor position for text editing.
-        if let Some(field) = state.fields.get(state.focus_index)
-            && field.is_text_field()
-            && focused_line_index >= offset
-            && focused_line_index < offset.saturating_add(viewport_height)
-        {
-            let inner_x = scroll.viewport.x + label_width;
-            let inner_y = scroll.viewport.y + (focused_line_index - offset) as u16;
-            let cursor_x = inner_x + state.edit_buffer.len() as u16;
-            frame.set_cursor_position((cursor_x, inner_y));
+        if let Some(pos) = cursor_pos {
+            frame.set_cursor_position(pos);
         }
     }
 
@@ -1149,5 +1184,64 @@ mod tests {
                 .draw(|frame| render_mark_rle_popup(frame, frame.area(), &input))
                 .unwrap();
         }
+    }
+
+    #[test]
+    fn config_long_text_field_keeps_tail_and_cursor_in_view() {
+        use crate::args::{NewArgs, OutputFormat};
+        use crate::event::TermEvent;
+        use crossterm::event::KeyCode;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let mut app = App::new(NewArgs {
+            config: factoriosrc_lib::Config::new("B3/S23", 10, 10, 1),
+            step: None,
+            increase_world_size: false,
+            no_stop: false,
+            export: None,
+            no_tui: false,
+            save: None,
+            known_cells: Vec::new(),
+            known_cells_file: None,
+            known_cells_rle: None,
+            known_cells_rle_file: None,
+            format: OutputFormat::Rle,
+            generation: 0,
+        })
+        .unwrap();
+
+        // Open the configuration form (focus starts on RuleString).
+        app.update(TermEvent::KeyPress(KeyCode::Char('o')));
+        for _ in 0..20 {
+            app.update(TermEvent::KeyPress(KeyCode::Backspace));
+        }
+        let long_rule = "MAPARYXfhZofugWaH7oaIDogBZofuhogOiAaIDogIAAgAAWaH7oaIDogGiA6ICAAIAAaIDogIAAgACAAIAAAAAAAA";
+        for c in long_rule.chars() {
+            app.update(TermEvent::KeyPress(KeyCode::Char(c)));
+        }
+
+        let backend = TestBackend::new(60, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| app.render(f)).unwrap();
+
+        let cur = terminal.backend().cursor_position();
+        assert!(
+            cur.x < 60 && cur.y < 24,
+            "cursor out of terminal bounds: {cur:?}"
+        );
+
+        let buf = terminal.backend().buffer();
+        let mut row_text = String::new();
+        for x in 0..60 {
+            row_text.push_str(buf[(x, cur.y)].symbol());
+        }
+        let tail_str: String = long_rule
+            .chars()
+            .skip(long_rule.chars().count() - 6)
+            .collect();
+        assert!(
+            row_text.contains(&tail_str),
+            "focused text row should show tail '{tail_str}' of input, got: {row_text:?}"
+        );
     }
 }

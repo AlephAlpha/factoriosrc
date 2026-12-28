@@ -4,8 +4,8 @@ use crate::{
     theme::{Palette, badge_text, muted, rle_layout_job, section_title},
 };
 use egui::{
-    Button, CollapsingHeader, Color32, ComboBox, Context, DragValue, Grid, Label, RichText,
-    ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit, Ui, Window, vec2,
+    Align, Button, CollapsingHeader, Color32, ComboBox, Context, DragValue, Grid, Label, Layout,
+    RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit, Ui, Window, vec2,
 };
 use factoriosrc_lib::{
     CellState, Config, ConfigHelpField, DEFAULT_EXPORT_TEMPLATE, KnownCell, NewState, RleMergeMode,
@@ -255,48 +255,59 @@ impl App {
         ui.heading(section_title("Details"));
         ui.separator();
 
-        Grid::new("details_grid").num_columns(2).show(ui, |ui| {
-            ui.label(RichText::new("Status").strong().color(palette.accent));
-            ui.label(self.status.to_string());
-            ui.end_row();
+        ScrollArea::vertical()
+            .id_salt("details_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let col_w = (ui.available_width() * 0.45).max(48.0);
+                Grid::new("details_grid")
+                    .num_columns(2)
+                    .max_col_width(col_w)
+                    .show(ui, |ui| {
+                        ui.label(RichText::new("Status").strong().color(palette.accent));
+                        ui.label(self.status.to_string());
+                        ui.end_row();
 
-            ui.label(RichText::new("Mode").strong().color(palette.accent));
-            ui.label(self.mode_label());
-            ui.end_row();
+                        ui.label(RichText::new("Mode").strong().color(palette.accent));
+                        ui.label(self.mode_label());
+                        ui.end_row();
 
-            ui.label(RichText::new("Rule").strong().color(palette.accent));
-            ui.label(&self.config.config.rule_str);
-            ui.end_row();
+                        ui.label(RichText::new("Rule").strong().color(palette.accent));
+                        ui.label(&self.config.config.rule_str);
+                        ui.end_row();
 
-            ui.label(RichText::new("World").strong().color(palette.accent));
-            ui.label(format!(
-                "{} x {}  p{}",
-                self.config.config.width, self.config.config.height, self.config.config.period,
-            ));
-            ui.end_row();
+                        ui.label(RichText::new("World").strong().color(palette.accent));
+                        ui.label(format!(
+                            "{} x {}  p{}",
+                            self.config.config.width,
+                            self.config.config.height,
+                            self.config.config.period,
+                        ));
+                        ui.end_row();
 
-            ui.label(RichText::new("Generation").strong().color(palette.accent));
-            ui.label(self.generation.to_string());
-            ui.end_row();
+                        ui.label(RichText::new("Generation").strong().color(palette.accent));
+                        ui.label(self.generation.to_string());
+                        ui.end_row();
 
-            ui.label(RichText::new("Solutions").strong().color(palette.accent));
-            ui.label(self.solutions.len().to_string());
-            ui.end_row();
+                        ui.label(RichText::new("Solutions").strong().color(palette.accent));
+                        ui.label(self.solutions.len().to_string());
+                        ui.end_row();
 
-            if let Some(population) = self.current_population() {
-                ui.label(RichText::new("Population").strong().color(palette.accent));
-                ui.label(population.to_string());
-                ui.end_row();
-            }
+                        if let Some(population) = self.current_population() {
+                            ui.label(RichText::new("Population").strong().color(palette.accent));
+                            ui.label(population.to_string());
+                            ui.end_row();
+                        }
 
-            ui.label(RichText::new("Checked").strong().color(palette.accent));
-            ui.label(self.cells_checked.to_string());
-            ui.end_row();
+                        ui.label(RichText::new("Checked").strong().color(palette.accent));
+                        ui.label(self.cells_checked.to_string());
+                        ui.end_row();
 
-            ui.label(RichText::new("Elapsed").strong().color(palette.accent));
-            ui.label(format!("{:?}", self.elapsed));
-            ui.end_row();
-        });
+                        ui.label(RichText::new("Elapsed").strong().color(palette.accent));
+                        ui.label(format!("{:?}", self.elapsed));
+                        ui.end_row();
+                    });
+            });
     }
 
     /// The main results workspace shell.
@@ -1060,7 +1071,7 @@ impl App {
     pub fn status_panel(&self, ui: &mut Ui) {
         let palette = Palette::new();
 
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if let Some(err) = &self.error {
                 ui.label(RichText::new(err.to_string()).color(Color32::RED));
             } else {
@@ -1153,72 +1164,94 @@ impl App {
     /// The on-demand help window.
     pub fn help_window(&mut self, ctx: &Context) {
         let mut open = self.chrome.show_help;
+        let viewport_size = ctx.content_rect().size();
+        let max_size = vec2(
+            (viewport_size.x * 0.95).min(viewport_size.x),
+            (viewport_size.y * 0.92).min(viewport_size.y),
+        );
 
         Window::new("Help")
             .open(&mut open)
             .resizable(true)
-            .default_width(560.0)
+            .default_size(vec2(560.0, 480.0))
+            .min_size(vec2(220.0, 160.0))
+            .max_size(max_size)
+            .constrain(true)
             .show(ctx, |ui| {
-                ScrollArea::vertical().show(ui, |ui| {
-                    ui.label(RichText::new("Search actions").strong());
-                    Grid::new("help_actions").num_columns(2).show(ui, |ui| {
-                        for (label, description) in help::SEARCH_ACTIONS {
-                            ui.label(RichText::new(label).strong());
-                            ui.label(description);
-                            ui.end_row();
-                        }
-                    });
-
-                    ui.separator();
-                    ui.label(RichText::new("Workspace").strong());
-                    Grid::new("help_workspace").num_columns(2).show(ui, |ui| {
-                        for (label, description) in help::WORKSPACE_ACTIONS {
-                            ui.label(RichText::new(label).strong());
-                            ui.label(description);
-                            ui.end_row();
-                        }
-                    });
-
-                    ui.separator();
-                    ui.label(RichText::new("Known cells").strong());
-                    Grid::new("help_known_cells").num_columns(2).show(ui, |ui| {
-                        for (label, description) in help::KNOWN_CELLS_ACTIONS {
-                            ui.label(RichText::new(label).strong());
-                            ui.label(description);
-                            ui.end_row();
-                        }
-                    });
-
-                    ui.separator();
-                    ui.label(RichText::new("Config field reference").strong());
-                    for field in ConfigHelpField::iter() {
-                        CollapsingHeader::new(field.label()).show(ui, |ui| {
-                            ui.label(normalize_help_text(field.long_help()));
-                        });
-                    }
-
-                    ui.separator();
-                    ui.label(RichText::new("Runtime options").strong());
-                    Grid::new("help_runtime_options")
-                        .num_columns(2)
-                        .show(ui, |ui| {
-                            for field in [
-                                SearchControlHelpField::IncreaseWorldSize,
-                                SearchControlHelpField::NoStop,
-                                SearchControlHelpField::ExportResults,
-                                SearchControlHelpField::Step,
-                            ] {
-                                if cfg!(target_arch = "wasm32")
-                                    && field == SearchControlHelpField::ExportResults
-                                {
-                                    continue;
+                ScrollArea::vertical()
+                    .id_salt("help_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let col_w = (ui.available_width() - 110.0).max(80.0);
+                        ui.label(RichText::new("Search actions").strong());
+                        Grid::new("help_actions")
+                            .num_columns(2)
+                            .max_col_width(col_w)
+                            .show(ui, |ui| {
+                                for (label, description) in help::SEARCH_ACTIONS {
+                                    ui.label(RichText::new(label).strong());
+                                    ui.label(description);
+                                    ui.end_row();
                                 }
-                                ui.label(RichText::new(field.label()).strong());
-                                ui.label(field.short_help());
-                                ui.end_row();
-                            }
-                        });
-                });
+                            });
+
+                        ui.separator();
+                        ui.label(RichText::new("Workspace").strong());
+                        Grid::new("help_workspace")
+                            .num_columns(2)
+                            .max_col_width(col_w)
+                            .show(ui, |ui| {
+                                for (label, description) in help::WORKSPACE_ACTIONS {
+                                    ui.label(RichText::new(label).strong());
+                                    ui.label(description);
+                                    ui.end_row();
+                                }
+                            });
+
+                        ui.separator();
+                        ui.label(RichText::new("Known cells").strong());
+                        Grid::new("help_known_cells")
+                            .num_columns(2)
+                            .max_col_width(col_w)
+                            .show(ui, |ui| {
+                                for (label, description) in help::KNOWN_CELLS_ACTIONS {
+                                    ui.label(RichText::new(label).strong());
+                                    ui.label(description);
+                                    ui.end_row();
+                                }
+                            });
+
+                        ui.separator();
+                        ui.label(RichText::new("Config field reference").strong());
+                        for field in ConfigHelpField::iter() {
+                            CollapsingHeader::new(field.label()).show(ui, |ui| {
+                                ui.label(normalize_help_text(field.long_help()));
+                            });
+                        }
+
+                        ui.separator();
+                        ui.label(RichText::new("Runtime options").strong());
+                        Grid::new("help_runtime_options")
+                            .num_columns(2)
+                            .max_col_width(col_w)
+                            .show(ui, |ui| {
+                                for field in [
+                                    SearchControlHelpField::IncreaseWorldSize,
+                                    SearchControlHelpField::NoStop,
+                                    SearchControlHelpField::ExportResults,
+                                    SearchControlHelpField::Step,
+                                ] {
+                                    if cfg!(target_arch = "wasm32")
+                                        && field == SearchControlHelpField::ExportResults
+                                    {
+                                        continue;
+                                    }
+                                    ui.label(RichText::new(field.label()).strong());
+                                    ui.label(field.short_help());
+                                    ui.end_row();
+                                }
+                            });
+                    });
             });
 
         self.chrome.show_help = open;
@@ -1236,8 +1269,8 @@ impl App {
         let period = self.config.config.period.max(1);
         let viewport_size = ctx.content_rect().size();
         let window_max_size = vec2(
-            (viewport_size.x * 0.95).max(520.0),
-            (viewport_size.y * 0.9).max(360.0),
+            (viewport_size.x * 0.95).min(viewport_size.x),
+            (viewport_size.y * 0.92).min(viewport_size.y),
         );
 
         editor.generation = editor.generation.min(period - 1);
@@ -1251,122 +1284,136 @@ impl App {
         Window::new("Known Cells")
             .open(&mut open)
             .resizable(true)
-            .default_width(860.0)
-            .default_height(620.0)
+            .default_size(vec2(860.0, 620.0))
+            .min_size(vec2(260.0, 180.0))
             .max_size(window_max_size)
+            .constrain(true)
             .show(ctx, |ui| {
-                let content_max_height = (ui.available_height() - 40.0).max(220.0);
-
-                ScrollArea::vertical()
-                    .max_height(content_max_height)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Gen").strong().color(palette.accent));
-                            ui.add(
-                                Slider::new(&mut editor.generation, 0..=period - 1).step_by(1.0),
-                            );
-                            ui.separator();
-                            ui.label(format!("{} x {}", width, height));
-                            ui.separator();
-                            ui.label(format!("total {}", editor.known_cells.len()));
-                            ui.separator();
-                            ui.label(format!(
-                                "current {}",
-                                editor
-                                    .known_cells
-                                    .iter()
-                                    .filter(|cell| cell.t == editor.generation)
-                                    .count()
-                            ));
-                            if editor.last_trimmed > 0 {
-                                ui.separator();
-                                ui.label(
-                                    RichText::new(format!("trimmed {}", editor.last_trimmed))
-                                        .color(palette.subtle_text),
-                                );
-                            }
-                        });
-
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(muted("Click: ? -> o -> . -> ?  |  Drag to paint"));
-                            if ui
-                                .button("Clear Gen")
-                                .on_hover_text(help::KNOWN_CELLS_CLEAR_GEN_TOOLTIP)
-                                .clicked()
-                            {
-                                editor
-                                    .known_cells
-                                    .retain(|cell| cell.t != editor.generation);
-                            }
-                            if ui
-                                .button("Clear All")
-                                .on_hover_text(help::KNOWN_CELLS_CLEAR_ALL_TOOLTIP)
-                                .clicked()
-                            {
-                                editor.known_cells.clear();
-                            }
-                        });
-
-                        CollapsingHeader::new("Import / export RLE")
-                            .id_salt("known_cells_rle_import")
-                            .show(ui, |ui| {
-                                ui.add(
-                                    TextEdit::multiline(&mut editor.rle_buffer)
-                                        .desired_rows(5)
-                                        .desired_width(f32::INFINITY)
-                                        .font(egui::TextStyle::Monospace),
-                                )
-                                .on_hover_text(help::KNOWN_CELLS_RLE_TOOLTIP);
-
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label("start gen");
-                                    ui.add(Slider::new(&mut editor.rle_start_t, 0..=period - 1));
-                                    ui.label("x");
-                                    ui.add(DragValue::new(&mut editor.rle_offset_x));
-                                    ui.label("y");
-                                    ui.add(DragValue::new(&mut editor.rle_offset_y));
-                                });
-
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui
-                                        .button("Merge")
-                                        .on_hover_text(help::KNOWN_CELLS_RLE_MERGE_TOOLTIP)
-                                        .clicked()
-                                    {
-                                        should_import_rle = Some(RleMergeMode::Merge);
-                                    }
-                                    if ui
-                                        .button("Replace gens")
-                                        .on_hover_text(help::KNOWN_CELLS_RLE_REPLACE_TOOLTIP)
-                                        .clicked()
-                                    {
-                                        should_import_rle = Some(RleMergeMode::Replace);
-                                    }
-                                    if ui
-                                        .button("Load current gen into text")
-                                        .on_hover_text(help::KNOWN_CELLS_RLE_LOAD_TOOLTIP)
-                                        .clicked()
-                                    {
-                                        should_load_rle = true;
-                                    }
-                                });
-
-                                if let Some(error) = &editor.rle_error {
-                                    ui.label(RichText::new(error.as_str()).color(palette.danger));
-                                } else if let Some(summary) = &editor.rle_summary {
-                                    ui.label(
-                                        RichText::new(summary.as_str()).color(palette.subtle_text),
-                                    );
-                                }
-                            });
-
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Gen").strong().color(palette.accent));
+                    ui.add(Slider::new(&mut editor.generation, 0..=period - 1).step_by(1.0));
+                    ui.separator();
+                    ui.label(format!("{} x {}", width, height));
+                    ui.separator();
+                    ui.label(format!("total {}", editor.known_cells.len()));
+                    ui.separator();
+                    ui.label(format!(
+                        "current {}",
+                        editor
+                            .known_cells
+                            .iter()
+                            .filter(|cell| cell.t == editor.generation)
+                            .count()
+                    ));
+                    if editor.last_trimmed > 0 {
                         ui.separator();
+                        ui.label(
+                            RichText::new(format!("trimmed {}", editor.last_trimmed))
+                                .color(palette.subtle_text),
+                        );
+                    }
+                });
 
-                        ui.columns(2, |columns| {
-                            ScrollArea::both().auto_shrink([false, false]).show(
-                                &mut columns[0],
-                                |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(muted("Click: ? -> o -> . -> ?  |  Drag to paint"));
+                    if ui
+                        .button("Clear Gen")
+                        .on_hover_text(help::KNOWN_CELLS_CLEAR_GEN_TOOLTIP)
+                        .clicked()
+                    {
+                        editor
+                            .known_cells
+                            .retain(|cell| cell.t != editor.generation);
+                    }
+                    if ui
+                        .button("Clear All")
+                        .on_hover_text(help::KNOWN_CELLS_CLEAR_ALL_TOOLTIP)
+                        .clicked()
+                    {
+                        editor.known_cells.clear();
+                    }
+                });
+
+                CollapsingHeader::new("Import / export RLE")
+                    .id_salt("known_cells_rle_import")
+                    .show(ui, |ui| {
+                        ui.add(
+                            TextEdit::multiline(&mut editor.rle_buffer)
+                                .id_salt("known_cells_rle_text")
+                                .desired_rows(4)
+                                .desired_width(f32::INFINITY)
+                                .font(egui::TextStyle::Monospace),
+                        )
+                        .on_hover_text(help::KNOWN_CELLS_RLE_TOOLTIP);
+
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("start gen");
+                            ui.add(Slider::new(&mut editor.rle_start_t, 0..=period - 1));
+                            ui.label("x");
+                            ui.add(DragValue::new(&mut editor.rle_offset_x));
+                            ui.label("y");
+                            ui.add(DragValue::new(&mut editor.rle_offset_y));
+                        });
+
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .button("Merge")
+                                .on_hover_text(help::KNOWN_CELLS_RLE_MERGE_TOOLTIP)
+                                .clicked()
+                            {
+                                should_import_rle = Some(RleMergeMode::Merge);
+                            }
+                            if ui
+                                .button("Replace gens")
+                                .on_hover_text(help::KNOWN_CELLS_RLE_REPLACE_TOOLTIP)
+                                .clicked()
+                            {
+                                should_import_rle = Some(RleMergeMode::Replace);
+                            }
+                            if ui
+                                .button("Load current gen into text")
+                                .on_hover_text(help::KNOWN_CELLS_RLE_LOAD_TOOLTIP)
+                                .clicked()
+                            {
+                                should_load_rle = true;
+                            }
+                        });
+
+                        if let Some(error) = &editor.rle_error {
+                            ui.label(RichText::new(error.as_str()).color(palette.danger));
+                        } else if let Some(summary) = &editor.rle_summary {
+                            ui.label(RichText::new(summary.as_str()).color(palette.subtle_text));
+                        }
+                    });
+
+                ui.separator();
+
+                // Give the middle grid and summary an exact height budget that
+                // leaves room for the footer below. Neither nested outer
+                // ScrollAreas nor `ui.columns` (which shares child auto ids)
+                // are used here so window sizing and scroll state stay stable.
+                let item_gap = ui.spacing().item_spacing.y;
+                let footer_budget = ui.spacing().interact_size.y + item_gap * 3.0 + 8.0;
+                let middle_h = (ui.available_height() - footer_budget).max(32.0);
+
+                let spacing_x = ui.spacing().item_spacing.x;
+                let avail_w = (ui.available_width() - spacing_x).max(60.0);
+                let summary_w = (avail_w * 0.32).clamp(96.0, 240.0).min(avail_w * 0.45);
+                let grid_w = (avail_w - summary_w).max(24.0);
+
+                ui.horizontal(|ui| {
+                    ui.allocate_ui_with_layout(
+                        vec2(grid_w, middle_h),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ScrollArea::both()
+                                .id_salt("known_cells_grid_scroll")
+                                .max_width(grid_w)
+                                .max_height(middle_h)
+                                .min_scrolled_width(16.0)
+                                .min_scrolled_height(16.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
                                     let cell_size = 22.0;
                                     let desired_size =
                                         vec2(width as f32 * cell_size, height as f32 * cell_size);
@@ -1466,54 +1513,67 @@ impl App {
                                             );
                                         }
                                     }
-                                },
-                            );
+                                });
+                        },
+                    );
 
-                            let current_generation = editor.generation;
-                            let mut generation_cells: Vec<_> = editor
-                                .known_cells
-                                .iter()
-                                .copied()
-                                .filter(|cell| cell.t == current_generation)
-                                .collect();
-                            generation_cells.sort_by_key(|cell| (cell.y, cell.x, cell.state));
+                    ui.allocate_ui_with_layout(
+                        vec2(summary_w, middle_h),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.label(section_title("Summary"));
+                            ScrollArea::vertical()
+                                .id_salt("known_cells_summary_scroll")
+                                .max_width(summary_w)
+                                .max_height(ui.available_height())
+                                .min_scrolled_width(16.0)
+                                .min_scrolled_height(16.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    let current_generation = editor.generation;
+                                    let mut generation_cells: Vec<_> = editor
+                                        .known_cells
+                                        .iter()
+                                        .copied()
+                                        .filter(|cell| cell.t == current_generation)
+                                        .collect();
+                                    generation_cells
+                                        .sort_by_key(|cell| (cell.y, cell.x, cell.state));
 
-                            columns[1].label(section_title("Summary"));
-                            columns[1].add_space(4.0);
-                            ScrollArea::vertical().show(&mut columns[1], |ui| {
-                                if generation_cells.is_empty() {
-                                    ui.label(muted("None"));
-                                } else {
-                                    for cell in generation_cells {
-                                        let label = match cell.state {
-                                            CellState::Alive => "alive".to_string(),
-                                            CellState::Dead => "dead".to_string(),
-                                            CellState::Dying(i) => format!("dying {i}"),
-                                        };
-                                        ui.horizontal(|ui| {
-                                            ui.label(format!("({}, {})", cell.x, cell.y));
-                                            ui.label(RichText::new(label).color(
-                                                match cell.state {
-                                                    CellState::Alive => palette.success,
-                                                    CellState::Dead => palette.dead,
-                                                    CellState::Dying(_) => palette.subtle_text,
-                                                },
-                                            ));
-                                            if ui.add(Button::new("x")).clicked() {
-                                                set_known_cell(
-                                                    &mut editor.known_cells,
-                                                    cell.x,
-                                                    cell.y,
-                                                    cell.t,
-                                                    None,
-                                                );
-                                            }
-                                        });
+                                    if generation_cells.is_empty() {
+                                        ui.label(muted("None"));
+                                    } else {
+                                        for cell in generation_cells {
+                                            let label = match cell.state {
+                                                CellState::Alive => "alive".to_string(),
+                                                CellState::Dead => "dead".to_string(),
+                                                CellState::Dying(i) => format!("dying {i}"),
+                                            };
+                                            ui.horizontal(|ui| {
+                                                ui.label(format!("({}, {})", cell.x, cell.y));
+                                                ui.label(RichText::new(label).color(
+                                                    match cell.state {
+                                                        CellState::Alive => palette.success,
+                                                        CellState::Dead => palette.dead,
+                                                        CellState::Dying(_) => palette.subtle_text,
+                                                    },
+                                                ));
+                                                if ui.add(Button::new("x")).clicked() {
+                                                    set_known_cell(
+                                                        &mut editor.known_cells,
+                                                        cell.x,
+                                                        cell.y,
+                                                        cell.t,
+                                                        None,
+                                                    );
+                                                }
+                                            });
+                                        }
                                     }
-                                }
-                            });
-                        });
-                    });
+                                });
+                        },
+                    );
+                });
 
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -1550,6 +1610,498 @@ impl App {
 
         if should_cancel || !open {
             self.known_cells_editor = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::epaint::ClippedShape;
+    use egui::{
+        Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput, Rect,
+        TouchPhase, Vec2, pos2, vec2,
+    };
+
+    struct TestFrame {
+        window_rect: Option<Rect>,
+        shapes: Vec<ClippedShape>,
+    }
+
+    fn top_window_rect(ctx: &Context) -> Option<Rect> {
+        ctx.top_layer_id().and_then(|l| {
+            let base = egui::Id::unique(l).with("edge_drag");
+            let top = ctx.read_response(base.with("top"))?.rect.center().y;
+            let bottom = ctx.read_response(base.with("bottom"))?.rect.center().y;
+            let left = ctx.read_response(base.with("left"))?.rect.center().x;
+            let right = ctx.read_response(base.with("right"))?.rect.center().x;
+            Some(Rect::from_min_max(pos2(left, top), pos2(right, bottom)))
+        })
+    }
+
+    fn kc_frame(
+        ctx: &Context,
+        app: &mut App,
+        screen: Vec2,
+        time: f64,
+        events: Vec<Event>,
+    ) -> TestFrame {
+        let input = RawInput {
+            time: Some(time),
+            predicted_dt: 0.05,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+            events,
+            ..Default::default()
+        };
+        ctx.begin_pass(input);
+        app.known_cells_window(ctx);
+        let window_rect = top_window_rect(ctx);
+        let mut out = ctx.end_pass();
+        let shapes = std::mem::take(&mut out.shapes);
+        out.drop_without_applying_deltas();
+        TestFrame {
+            window_rect,
+            shapes,
+        }
+    }
+
+    fn click_pos(ctx: &Context, app: &mut App, screen: Vec2, pos: Pos2, time: &mut f64) {
+        let btn = |pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        for events in [
+            vec![Event::PointerMoved(pos)],
+            vec![btn(true)],
+            vec![btn(false)],
+        ] {
+            *time += 0.05;
+            kc_frame(ctx, app, screen, *time, events);
+        }
+    }
+
+    fn shape_text(shapes: &[ClippedShape], needle: &str) -> Vec<(Pos2, String)> {
+        shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::Shape::Text(t) => {
+                    let s = t.galley.text();
+                    if s.contains(needle) {
+                        Some((t.pos, s.to_owned()))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn known_cells_window_height_stays_stable_after_resize_and_rle_toggle() {
+        for (screen, delta) in [
+            (vec2(1000.0, 800.0), vec2(0.0, -120.0)),
+            (vec2(700.0, 500.0), vec2(-80.0, -180.0)),
+            (vec2(480.0, 360.0), vec2(-80.0, -180.0)),
+            (vec2(390.0, 700.0), vec2(0.0, -120.0)),
+        ] {
+            let ctx = Context::default();
+            let mut app = App::default();
+            app.config.config.width = 20;
+            app.config.config.height = 50;
+            app.open_known_cells_editor();
+
+            let mut time = 0.0;
+            for _ in 0..8 {
+                time += 0.05;
+                kc_frame(&ctx, &mut app, screen, time, vec![]);
+            }
+            let r0 = kc_frame(&ctx, &mut app, screen, time, vec![])
+                .window_rect
+                .expect("known cells window should be visible");
+
+            let from = r0.right_bottom() - vec2(1.0, 1.0);
+            let to = from + delta;
+            for step in 0..=6 {
+                time += 0.05;
+                let ev = if step == 0 {
+                    vec![
+                        Event::PointerMoved(from),
+                        Event::PointerButton {
+                            pos: from,
+                            button: PointerButton::Primary,
+                            pressed: true,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ]
+                } else if step == 6 {
+                    vec![
+                        Event::PointerMoved(to),
+                        Event::PointerButton {
+                            pos: to,
+                            button: PointerButton::Primary,
+                            pressed: false,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ]
+                } else {
+                    vec![Event::PointerMoved(from.lerp(to, step as f32 / 6.0))]
+                };
+                kc_frame(&ctx, &mut app, screen, time, ev);
+            }
+
+            let heights: Vec<f32> = (0..20)
+                .map(|_| {
+                    time += 0.05;
+                    kc_frame(&ctx, &mut app, screen, time, vec![])
+                        .window_rect
+                        .map(|r| r.height())
+                        .unwrap_or(-1.0)
+                })
+                .collect();
+            let first = heights[0];
+            assert!(
+                heights.iter().all(|h| (*h - first).abs() < 0.5),
+                "window height kept changing after drag on {screen}: {heights:?}"
+            );
+            assert!(
+                first > 50.0,
+                "window collapsed to height {first} on {screen}"
+            );
+
+            // Expand the RLE panel by clicking its header and verify height settles.
+            let f = kc_frame(&ctx, &mut app, screen, time, vec![]);
+            if let Some((pos, _)) = shape_text(&f.shapes, "Import / export RLE")
+                .into_iter()
+                .next()
+            {
+                click_pos(&ctx, &mut app, screen, pos + vec2(5.0, 5.0), &mut time);
+            }
+            let after_open: Vec<f32> = (0..20)
+                .map(|_| {
+                    time += 0.05;
+                    kc_frame(&ctx, &mut app, screen, time, vec![])
+                        .window_rect
+                        .map(|r| r.height())
+                        .unwrap_or(-1.0)
+                })
+                .collect();
+            // CollapsingHeader animates its body height briefly; once settled the
+            // window height must be rock stable rather than creeping every frame.
+            assert!(
+                after_open[10..]
+                    .windows(2)
+                    .all(|w| (w[0] - w[1]).abs() < 0.01),
+                "window height did not settle after expanding RLE panel on {screen}: {after_open:?}"
+            );
+            assert!(after_open.last().copied().unwrap_or(0.0) <= screen.y + 2.0);
+        }
+    }
+
+    /// Collect the dominant group of 22x22 cell squares and their common clip rect.
+    fn grid_geometry(shapes: &[ClippedShape]) -> (Rect, f32, f32) {
+        let mut best_clip = Rect::ZERO;
+        let mut best_count = 0usize;
+        let mut clips: Vec<(Rect, usize)> = Vec::new();
+        for cs in shapes {
+            if let egui::Shape::Rect(r) = &cs.shape
+                && (r.rect.width() - 22.0).abs() < 0.05
+                && (r.rect.height() - 22.0).abs() < 0.05
+            {
+                if let Some(entry) = clips.iter_mut().find(|(c, _)| *c == cs.clip_rect) {
+                    entry.1 += 1;
+                } else {
+                    clips.push((cs.clip_rect, 1));
+                }
+            }
+        }
+        for (clip, count) in clips {
+            if count > best_count {
+                best_count = count;
+                best_clip = clip;
+            }
+        }
+        assert!(
+            best_count >= 10,
+            "expected grid cell squares, found {best_count}"
+        );
+
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        for cs in shapes {
+            if let egui::Shape::Rect(r) = &cs.shape
+                && cs.clip_rect == best_clip
+                && (r.rect.width() - 22.0).abs() < 0.05
+                && (r.rect.height() - 22.0).abs() < 0.05
+            {
+                min_x = min_x.min(r.rect.min.x);
+                min_y = min_y.min(r.rect.min.y);
+            }
+        }
+        (best_clip, min_x, min_y)
+    }
+
+    #[test]
+    fn known_cells_grid_scrolls_and_shows_scrollbars_independently_of_summary() {
+        // Case 1: tall & wide grid with a tiny Summary list (short Summary previously
+        // suppressed the grid's scrollbar and reset its offset via shared ids).
+        let screen = vec2(1000.0, 800.0);
+        let ctx = Context::default();
+        let mut app = App::default();
+        app.config.config.width = 60;
+        app.config.config.height = 40;
+        app.config.config.known_cells = vec![KnownCell::new(0, 0, 0, CellState::Alive)];
+        app.open_known_cells_editor();
+
+        let mut time = 0.0;
+        for _ in 0..15 {
+            time += 0.05;
+            kc_frame(&ctx, &mut app, screen, time, vec![]);
+        }
+
+        let f0 = kc_frame(&ctx, &mut app, screen, time, vec![]);
+        let win = f0.window_rect.unwrap();
+        let (clip, x0, y0) = grid_geometry(&f0.shapes);
+        assert!(
+            win.contains_rect(clip),
+            "grid viewport {clip} escapes window {win}"
+        );
+
+        // Vertical scrollbar track must be painted at the grid viewport's right edge.
+        let has_vbar = f0.shapes.iter().any(|cs| {
+            if let egui::Shape::Rect(r) = &cs.shape {
+                r.rect.width() > 0.5
+                    && r.rect.width() < 16.0
+                    && r.rect.height() > 50.0
+                    && (r.rect.center().x - clip.right()).abs() < 18.0
+            } else {
+                false
+            }
+        });
+        assert!(
+            has_vbar,
+            "grid vertical scrollbar not found when summary is short"
+        );
+
+        // Scroll horizontally and vertically with mouse wheel over the grid.
+        let center = clip.center();
+        time += 0.05;
+        kc_frame(
+            &ctx,
+            &mut app,
+            screen,
+            time,
+            vec![
+                Event::PointerMoved(center),
+                Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    delta: vec2(-240.0, -240.0),
+                    phase: TouchPhase::Move,
+                    source: MouseWheelSource::Unknown,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+
+        let mut positions = Vec::new();
+        for _ in 0..20 {
+            time += 0.05;
+            let f = kc_frame(&ctx, &mut app, screen, time, vec![]);
+            let (_, mx, my) = grid_geometry(&f.shapes);
+            positions.push((mx, my));
+        }
+        assert!(
+            (positions[0].0 - x0).abs() > 20.0 && (positions[0].1 - y0).abs() > 20.0,
+            "grid did not scroll: before ({x0},{y0}) after {positions:?}"
+        );
+        let settled = &positions[12..];
+        let last = *settled.last().unwrap();
+        assert!(
+            settled
+                .iter()
+                .all(|p| (p.0 - last.0).abs() < 0.05 && (p.1 - last.1).abs() < 0.05),
+            "grid scroll offset did not stay put after wheel (reset by summary?): {positions:?}"
+        );
+
+        // Case 2: small grid that fits inside viewport, with a long Summary list:
+        // Summary must scroll independently and show its own scrollbar.
+        app.known_cells_editor = None;
+        app.config.config.width = 10;
+        app.config.config.height = 10;
+        app.config.config.known_cells = (0..80)
+            .map(|i| KnownCell::new(i % 10, i / 10, 0, CellState::Alive))
+            .collect();
+        app.open_known_cells_editor();
+        for _ in 0..15 {
+            time += 0.05;
+            kc_frame(&ctx, &mut app, screen, time, vec![]);
+        }
+        let f_small = kc_frame(&ctx, &mut app, screen, time, vec![]);
+        let (gclip, _, _) = grid_geometry(&f_small.shapes);
+        // Summary viewport is to the right of the grid viewport.
+        let summary_scroll_shapes: Vec<egui::Rect> = f_small
+            .shapes
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::Shape::Rect(r)
+                    if r.rect.width() > 0.5
+                        && r.rect.width() < 16.0
+                        && r.rect.height() > 50.0
+                        && r.rect.min.x > gclip.max.x + 10.0 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !summary_scroll_shapes.is_empty(),
+            "summary vertical scrollbar missing when summary is long and grid is short"
+        );
+    }
+
+    #[test]
+    fn help_window_fits_narrow_screens_and_resizes_freely() {
+        for screen in [vec2(390.0, 700.0), vec2(480.0, 360.0), vec2(1000.0, 800.0)] {
+            let ctx = Context::default();
+            let mut app = App::default();
+            app.chrome.show_help = true;
+            let mut time = 0.0;
+            let mut last = None;
+            for _ in 0..12 {
+                time += 0.05;
+                let input = RawInput {
+                    time: Some(time),
+                    predicted_dt: 0.05,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                    ..Default::default()
+                };
+                ctx.begin_pass(input);
+                app.help_window(&ctx);
+                last = top_window_rect(&ctx);
+                ctx.end_pass().drop_without_applying_deltas();
+            }
+            let r0 = last.expect("help window should be visible");
+            assert!(
+                r0.width() <= screen.x + 1.0,
+                "help too wide on {screen}: {r0:?}"
+            );
+            assert!(
+                r0.height() <= screen.y + 1.0,
+                "help too tall on {screen}: {r0:?}"
+            );
+            assert!(
+                r0.min.x >= -1.0 && r0.min.y >= -1.0,
+                "help off screen on {screen}: {r0:?}"
+            );
+
+            if screen.x > 600.0 {
+                let from = r0.right_bottom() - vec2(1.0, 1.0);
+                let to = from - vec2(150.0, 150.0);
+                let btn = |pos, pressed| Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                let seq = [
+                    vec![Event::PointerMoved(from)],
+                    vec![btn(from, true)],
+                    vec![Event::PointerMoved(to)],
+                    vec![btn(to, false)],
+                ];
+                for ev in seq {
+                    time += 0.05;
+                    let input = RawInput {
+                        time: Some(time),
+                        predicted_dt: 0.05,
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                        events: ev,
+                        ..Default::default()
+                    };
+                    ctx.begin_pass(input);
+                    app.help_window(&ctx);
+                    ctx.end_pass().drop_without_applying_deltas();
+                }
+                let mut sizes = Vec::new();
+                for _ in 0..12 {
+                    time += 0.05;
+                    let input = RawInput {
+                        time: Some(time),
+                        predicted_dt: 0.05,
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                        ..Default::default()
+                    };
+                    ctx.begin_pass(input);
+                    app.help_window(&ctx);
+                    let r = top_window_rect(&ctx).unwrap();
+                    sizes.push((r.width(), r.height()));
+                    ctx.end_pass().drop_without_applying_deltas();
+                }
+                assert!(
+                    sizes
+                        .iter()
+                        .all(|s| (s.0 - sizes[0].0).abs() < 0.5 && (s.1 - sizes[0].1).abs() < 0.5),
+                    "help size not stable after resize: {sizes:?}"
+                );
+                assert!(
+                    sizes[0].0 < r0.width() - 50.0,
+                    "help window could not be narrowed: before {} after {}",
+                    r0.width(),
+                    sizes[0].0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn details_panel_long_rule_wraps_inside_panel() {
+        let map_rule = "MAPARYXfhZofugWaH7oaIDogBZofuhogOiAaIDogIAAgAAWaH7oaIDogGiA6ICAAIAAaIDogIAAgACAAIAAAAAAAA";
+        let screen = vec2(1000.0, 800.0);
+        let ctx = Context::default();
+        let mut app = App::default();
+        app.config.config.rule_str = map_rule.to_string();
+
+        for i in 0..4 {
+            let input = RawInput {
+                time: Some(i as f64 * 0.05),
+                predicted_dt: 0.05,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                ..Default::default()
+            };
+            let mut pcr = 0.0;
+            let out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|ui| {
+                    egui::Panel::right("inspector_panel").show(ui, |ui| {
+                        pcr = ui.clip_rect().max.x;
+                        app.inspector_panel(ui);
+                    });
+                });
+            });
+            let shapes = out.shapes.clone();
+            out.drop_without_applying_deltas();
+            let panel_clip_right = pcr;
+            let mut found_rule = false;
+            for cs in &shapes {
+                if let egui::Shape::Text(t) = &cs.shape
+                    && t.galley.text().contains("MAPAR")
+                {
+                    found_rule = true;
+                    assert!(
+                        cs.clip_rect.max.x <= panel_clip_right + 1.0,
+                        "rule text clip escapes panel: clip={} panel_right={panel_clip_right}",
+                        cs.clip_rect.max.x
+                    );
+                    assert!(
+                        t.pos.x + t.galley.size().x <= panel_clip_right + 1.0,
+                        "unwrapped rule text width {} exceeds panel right {panel_clip_right}",
+                        t.pos.x + t.galley.size().x
+                    );
+                }
+            }
+            assert!(found_rule, "rule text not rendered in details panel");
         }
     }
 }

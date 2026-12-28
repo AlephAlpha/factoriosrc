@@ -19,6 +19,11 @@ All notable changes to this project are documented here. The format is concise a
 - Reduced the Miri test workloads: small worlds, bounded or trimmed searches, and von Neumann MAP rules for the non-totalistic table paths. The Miri suite keeps unsafe-path coverage while cutting wall time substantially (about 72 s versus 873 s locally with all features).
 - Corrected the `Config::transformation` documentation (and the reference page) to match the coordinate wrap used by the engine and rlifesrc, especially for quarter-turn rotations.
 
+### Fixed
+
+- Fixed GUI Known Cells editor window height growth after resizing and missing scrollbars on the grid and summary lists; fixed text overflow in the Help and Details views on narrow windows.
+- Kept the cursor and input tail visible inside the TUI configuration form when editing long values on narrow terminals.
+
 ## 0.2.0 - 2026-12-17
 
 ### Added
