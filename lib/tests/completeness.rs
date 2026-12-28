@@ -748,6 +748,45 @@ fn test_oracle_new_state_and_experimental_options() {
 }
 
 #[test]
+fn test_oracle_random_probability() {
+    for pct in [0, 25, 50, 75, 100] {
+        assert_complete(
+            &Config::new("B3/S23", 3, 3, 1)
+                .with_new_state(NewState::Random)
+                .with_random_probability(pct)
+                .with_seed(7),
+        );
+    }
+    for (rule, w, h, p, pct) in [
+        ("B3/S23", 2, 2, 2, 20),
+        ("B3/S23", 2, 2, 2, 80),
+        ("B03/S23", 2, 2, 2, 0),
+        ("B03/S23", 2, 2, 2, 30),
+        ("B03/S23", 2, 2, 2, 100),
+    ] {
+        assert_complete(
+            &Config::new(rule, w, h, p)
+                .with_new_state(NewState::Random)
+                .with_random_probability(pct)
+                .with_seed(11),
+        );
+    }
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_new_state(NewState::Random)
+            .with_random_probability(40)
+            .with_disable_front(true)
+            .with_seed(3),
+    );
+    // Ignored when new_state is not Random; solution set is unchanged.
+    assert_complete(
+        &Config::new("B3/S23", 3, 3, 1)
+            .with_new_state(NewState::Dead)
+            .with_random_probability(90),
+    );
+}
+
+#[test]
 fn test_oracle_reverse_search_order() {
     for order in [
         SearchOrder::RowFirst,
@@ -1112,6 +1151,11 @@ fn random_config(rng: &mut SmallRng, rule_str: &str, max_free: usize) -> Option<
         _ => NewState::Random,
     };
     config.seed = Some(rng.next());
+    config.random_probability = if rng.below(4) == 0 {
+        Some([0, 20, 50, 80, 100][rng.below(5) as usize])
+    } else {
+        None
+    };
 
     if rng.below(3) == 0 {
         config.phase_saving = rng.below(2) == 0;

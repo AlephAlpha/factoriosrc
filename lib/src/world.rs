@@ -3902,6 +3902,128 @@ mod test {
     }
 
     #[test]
+    fn test_random_probability_endpoints_match_dead_and_alive() {
+        for (rule, w, h, p, max_pop) in [("B3/S23", 5, 5, 1, None), ("B026/S1", 6, 6, 2, Some(3))] {
+            for (pct, new_state) in [(0, NewState::Dead), (100, NewState::Alive)] {
+                let mut biased_config = Config::new(rule, w, h, p)
+                    .with_new_state(NewState::Random)
+                    .with_random_probability(pct)
+                    .with_seed(42);
+                let mut plain_config = Config::new(rule, w, h, p)
+                    .with_new_state(new_state)
+                    .with_seed(42);
+                if let Some(max_pop) = max_pop {
+                    biased_config = biased_config.with_max_population(max_pop);
+                    plain_config = plain_config.with_max_population(max_pop);
+                }
+                let mut biased = World::new(biased_config).unwrap();
+                let mut plain = World::new(plain_config).unwrap();
+                assert!(biased.config().is_plain());
+
+                for _ in 0..400 {
+                    biased.search(Some(1));
+                    plain.search(Some(1));
+                    assert_eq!(biased.status(), plain.status());
+                    for t in 0..p as i32 {
+                        for y in 0..h as i32 {
+                            for x in 0..w as i32 {
+                                assert_eq!(
+                                    biased.get_cell_state((x, y, t)),
+                                    plain.get_cell_state((x, y, t)),
+                                    "state mismatch at ({x}, {y}, {t}) for {rule} pct={pct}"
+                                );
+                                assert_eq!(
+                                    biased.get_cell_reason((x, y, t)),
+                                    plain.get_cell_reason((x, y, t)),
+                                    "reason mismatch at ({x}, {y}, {t}) for {rule} pct={pct}"
+                                );
+                            }
+                        }
+                    }
+                    if biased.status() == Status::NoSolution {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_random_probability_bias_and_ignored_when_not_random() {
+        let count_alive_guesses = |pct: Option<u32>| {
+            let mut alive = 0;
+            for seed in 0..2000u64 {
+                let mut config = Config::new("B3/S23", 4, 4, 1)
+                    .with_new_state(NewState::Random)
+                    .with_seed(10_000 + seed);
+                config.random_probability = pct;
+                let mut world = World::new(config).unwrap();
+                world.search(Some(1));
+                let mut guessed = None;
+                for y in 0..4 {
+                    for x in 0..4 {
+                        if world.get_cell_reason((x, y, 0)) == Some(Reason::Guessed) {
+                            guessed = world.get_cell_state((x, y, 0));
+                        }
+                    }
+                }
+                if guessed == Some(CellState::Alive) {
+                    alive += 1;
+                }
+            }
+            alive
+        };
+
+        // Deterministic given the fixed seeds; wide bounds around 1000, 400, 1600.
+        let uniform = count_alive_guesses(None);
+        let biased_20 = count_alive_guesses(Some(20));
+        let biased_80 = count_alive_guesses(Some(80));
+        assert!((900..=1100).contains(&uniform), "uniform count: {uniform}");
+        assert!((300..=500).contains(&biased_20), "20% count: {biased_20}");
+        assert!((1500..=1700).contains(&biased_80), "80% count: {biased_80}");
+
+        // random_probability only affects NewState::Random.
+        let mut world = World::new(
+            Config::new("B3/S23", 4, 4, 1)
+                .with_new_state(NewState::Dead)
+                .with_random_probability(90)
+                .with_seed(7),
+        )
+        .unwrap();
+        let mut found = false;
+        for _ in 0..100 {
+            world.search(Some(1));
+            for y in 0..4 {
+                for x in 0..4 {
+                    if world.get_cell_reason((x, y, 0)) == Some(Reason::Guessed) {
+                        found = true;
+                        assert_eq!(world.get_cell_state((x, y, 0)), Some(CellState::Dead));
+                    }
+                }
+            }
+            if found {
+                break;
+            }
+        }
+        assert!(found);
+    }
+
+    #[test]
+    #[cfg(feature = "serde")]
+    fn test_random_probability_round_trip_through_serde() {
+        let config = Config::new("B3/S23", 4, 4, 1)
+            .with_new_state(NewState::Random)
+            .with_random_probability(35)
+            .with_seed(11);
+        let mut world = World::new(config).unwrap();
+        world.search(Some(25));
+
+        let world2 = World::try_from(world.to_serde()).unwrap();
+        assert_eq!(world2.config().random_probability, Some(35));
+        assert_eq!(world2.config(), world.config());
+    }
+
+    #[test]
     fn test_skip_subperiod_option() {
         // A 2x2 block is a still life, so it has fundamental period 1 and is
         // skipped when searching for a period 2 pattern unless skip_subperiod

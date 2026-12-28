@@ -132,6 +132,7 @@ const fn config_field_help(field: ConfigField) -> &'static str {
         ConfigField::SearchOrder => ConfigHelpField::SearchOrder.short_help(),
         ConfigField::ReverseSearchOrder => ConfigHelpField::ReverseSearchOrder.short_help(),
         ConfigField::NewState => ConfigHelpField::NewState.short_help(),
+        ConfigField::RandomProbability => ConfigHelpField::RandomProbability.short_help(),
         ConfigField::PhaseSaving => ConfigHelpField::PhaseSaving.short_help(),
         ConfigField::Lookahead => ConfigHelpField::Lookahead.short_help(),
         ConfigField::Backjump => ConfigHelpField::Backjump.short_help(),

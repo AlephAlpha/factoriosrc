@@ -509,6 +509,46 @@ mod tests {
     }
 
     #[test]
+    fn cli_parses_random_probability() {
+        let default_args = Cli::try_parse_from(["factoriosrc-tui", "new", "3", "3", "1"]).unwrap();
+        match default_args.command {
+            Command::New(new_args) => assert_eq!(new_args.config.random_probability, None),
+            Command::Load(_) => panic!("expected new subcommand"),
+        }
+
+        let args = Cli::try_parse_from([
+            "factoriosrc-tui",
+            "new",
+            "3",
+            "3",
+            "1",
+            "--new-state",
+            "random",
+            "--random-probability",
+            "20",
+        ])
+        .unwrap();
+        match args.command {
+            Command::New(mut new_args) => {
+                assert_eq!(new_args.config.random_probability, Some(20));
+                assert!(new_args.config.check().is_ok());
+            }
+            Command::Load(_) => panic!("expected new subcommand"),
+        }
+
+        let invalid = Cli::try_parse_from([
+            "factoriosrc-tui",
+            "new",
+            "3",
+            "3",
+            "1",
+            "--random-probability",
+            "abc",
+        ]);
+        assert!(invalid.is_err());
+    }
+
+    #[test]
     fn cli_parses_rle_flags_and_imports_cells() {
         let args = Cli::try_parse_from([
             "factoriosrc-tui",
@@ -646,6 +686,7 @@ mod tests {
             "transformation",
             "search-order",
             "new-state",
+            "random-probability",
             "seed",
             "max-population",
             "reduce-max-population",

@@ -299,6 +299,15 @@ pub struct Config {
     #[cfg_attr(feature = "serde", serde(default))]
     pub new_state: NewState,
 
+    /// The percentage (`0` to `100`) chance of guessing non-background in random mode.
+    ///
+    /// Only applies when [`new_state`](Config::new_state) is [`Random`](NewState::Random).
+    /// [`None`] (the default) guesses uniformly over states. Only two-state rules support
+    /// setting this option.
+    #[cfg_attr(feature = "clap", arg(long, value_name = "PERCENT"))]
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub random_probability: Option<u32>,
+
     /// Whether to guess each cell's last assigned state before `new_state`.
     ///
     /// Guesses, deductions, and known cells update the saved phase; lookahead
@@ -452,6 +461,7 @@ impl Config {
             search_order: None,
             reverse_search_order: false,
             new_state: NewState::Dead,
+            random_probability: None,
             phase_saving: false,
             lookahead: false,
             backjump: false,
@@ -536,6 +546,16 @@ impl Config {
     #[must_use]
     pub const fn with_new_state(mut self, new_state: NewState) -> Self {
         self.new_state = new_state;
+        self
+    }
+
+    /// Set the percentage chance of guessing the non-background state in random mode.
+    ///
+    /// See [`random_probability`](Config::random_probability) for more details.
+    #[inline]
+    #[must_use]
+    pub const fn with_random_probability(mut self, percent: u32) -> Self {
+        self.random_probability = Some(percent);
         self
     }
 
@@ -810,6 +830,16 @@ impl Config {
         // states of a Generations rule.
         if self.lookahead && rule.states > 2 {
             return Err(ConfigError::LookaheadUnsupported);
+        }
+
+        if self.random_probability.is_some_and(|p| p > 100) {
+            return Err(ConfigError::InvalidRandomProbability);
+        }
+
+        // Random probability biases between background and non-background,
+        // which has no direct analogue for the dying states of a Generations rule.
+        if self.random_probability.is_some() && rule.states > 2 {
+            return Err(ConfigError::RandomProbabilityUnsupported);
         }
 
         // For a B0 rule, the cells outside the search range are assumed to
@@ -1098,6 +1128,43 @@ mod tests {
         let mut config = Config::new("B3/S23", 3, 3, 1).with_nogood().with_backjump();
         config.check().unwrap();
         assert!(config.backjump);
+    }
+
+    #[test]
+    fn test_check_validates_random_probability() {
+        for pct in [0, 50, 100] {
+            let mut config = Config::new("B3/S23", 3, 3, 1)
+                .with_new_state(NewState::Random)
+                .with_random_probability(pct);
+            assert!(config.check().is_ok());
+            assert_eq!(config.random_probability, Some(pct));
+        }
+
+        let mut unset = Config::new("B3/S23", 3, 3, 1).with_new_state(NewState::Random);
+        assert!(unset.check().is_ok());
+        assert_eq!(unset.random_probability, None);
+
+        // The range is checked even when new_state is not Random, since setting
+        // random_probability always requires a two-state rule.
+        for pct in [101, 1000] {
+            let mut config = Config::new("B3/S23", 3, 3, 1).with_random_probability(pct);
+            assert!(matches!(
+                config.check(),
+                Err(ConfigError::InvalidRandomProbability)
+            ));
+        }
+
+        // Generations rules accept None (uniform random) but reject Some(_).
+        let mut generations_unset =
+            Config::new("3457/357/5", 3, 3, 1).with_new_state(NewState::Random);
+        assert!(generations_unset.check().is_ok());
+        let mut generations_set = Config::new("3457/357/5", 3, 3, 1)
+            .with_new_state(NewState::Random)
+            .with_random_probability(50);
+        assert!(matches!(
+            generations_set.check(),
+            Err(ConfigError::RandomProbabilityUnsupported)
+        ));
     }
 
     #[test]

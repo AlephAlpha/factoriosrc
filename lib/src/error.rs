@@ -59,6 +59,14 @@ pub enum ConfigError {
     #[error("Lookahead is only supported for rules with 2 states")]
     LookaheadUnsupported,
 
+    /// The random guessing probability is outside `0` to `100` percent.
+    #[error("The random guessing probability must be between 0 and 100 percent")]
+    InvalidRandomProbability,
+
+    /// A random guessing probability is set for a Generations rule.
+    #[error("Random guessing probability is only supported for rules with 2 states")]
+    RandomProbabilityUnsupported,
+
     /// The nogood database is enabled for a Generations rule.
     ///
     /// The nogood database learns from the conflict analysis machinery,

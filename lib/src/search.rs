@@ -810,6 +810,16 @@ impl World {
                     NewState::Random => {
                         if self.rule.is_generations() {
                             CellState::from_number(self.rng.random_range(0..self.rule.num_states()))
+                        } else if let Some(pct) = self.config.random_probability {
+                            // Short-circuit endpoints so they match Dead/Alive without touching the RNG.
+                            match pct {
+                                0 => self.rule.background(cell.generation),
+                                100 => !self.rule.background(cell.generation),
+                                _ if self.rng.random_ratio(pct, 100) => {
+                                    !self.rule.background(cell.generation)
+                                }
+                                _ => self.rule.background(cell.generation),
+                            }
                         } else {
                             self.rng.random()
                         }

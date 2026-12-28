@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format is concise a
 - `reverse_search_order` configuration field, `--reverse-search-order` CLI flag, TUI field, and GUI checkbox. It reverses the spatial traversal while keeping ascending generations within each cell; the front optimization is unchanged.
 - `disable_front` configuration field (default `false`), `--disable-front <BOOL>` CLI option, TUI field, and GUI/web checkbox. It disables non-empty front pruning so all-background patterns and all translations can be found.
 - RLE import for known cells via `--known-cells-rle` and `--known-cells-rle-file`, and in the TUI and GUI known-cells editors (`?` leaves a cell unknown and `!` separates generations).
+- `random_probability` configuration field (optional percentage `0` to `100`), `--random-probability <PERCENT>` CLI option, TUI field, and GUI/web control. Biases `random` new-state guesses on two-state rules.
 - `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
 
 ### Changed

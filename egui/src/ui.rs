@@ -769,6 +769,31 @@ impl App {
                                     });
                                 ui.end_row();
 
+                                ui.label("rand prob")
+                                    .on_hover_text(ConfigHelpField::RandomProbability.short_help());
+                                ui.add_enabled_ui(config.new_state == NewState::Random, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let mut checked = config.random_probability.is_some();
+                                        ui.checkbox(&mut checked, "");
+                                        let mut dummy = 50;
+                                        let pct = if checked {
+                                            config.random_probability.get_or_insert(50)
+                                        } else {
+                                            config.random_probability = None;
+                                            &mut dummy
+                                        };
+                                        ui.add_enabled_ui(checked, |ui| {
+                                            ui.add(
+                                                DragValue::new(pct)
+                                                    .range(0..=100)
+                                                    .suffix("%")
+                                                    .speed(1.0),
+                                            );
+                                        });
+                                    });
+                                });
+                                ui.end_row();
+
                                 ui.label("seed")
                                     .on_hover_text(ConfigHelpField::Seed.short_help());
                                 ui.add_enabled_ui(config.new_state == NewState::Random, |ui| {

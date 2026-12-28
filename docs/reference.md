@@ -61,6 +61,7 @@ For rotations, a nonzero translation would move the rotation center away from th
 - **Search order**: `row`, `column`, or `diagonal`. Automatic mode chooses based on the world geometry; diagonal order requires a square world.
 - **Reverse search order**: start the spatial traversal from the far side (last row, column, or diagonal first) while keeping the generations of each cell in ascending order. The front optimization does not depend on the traversal direction.
 - **New state**: state guessed first for an unknown cell: `dead` guesses the background state of the cell's generation, `alive` guesses the opposite state, and `random` guesses uniformly over the rule's states. For rules without `B0` these are literal dead and alive. Set **Seed** for a reproducible search.
+- **Random probability**: optional percent (0–100) chance of guessing the non-background state when **New state** is `random`; two-state rules only (default unset, uniform random).
 - **Max population**: optional upper bound. For periods greater than 1 it applies to the minimum population across the generations.
 - **Reduce max population**: after finding a solution, lower the bound to its population minus one to search for smaller patterns.
 - **Skip subperiod**: skip patterns whose fundamental period is smaller than the configured period (default on).

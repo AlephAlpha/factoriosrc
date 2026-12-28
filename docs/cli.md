@@ -32,6 +32,7 @@ Common search options:
 | `--skip-subperiod <BOOL>` | Skip patterns with a smaller fundamental period (default `true`). |
 | `--skip-subsymmetry <BOOL>` | Skip patterns with a larger symmetry group (default `false`). |
 | `--disable-front <BOOL>` | Disable non-empty front pruning (default `false`). |
+| `--random-probability <PERCENT>` | Percent chance (0–100) of guessing non-background when `--new-state random` (two-state rules). |
 | `-k, --known-cell <X,Y,T,STATE>` | Add a known cell; repeatable. |
 | `--known-cells-file <PATH>` | Read known cells from a file. |
 | `--known-cells-rle <RLE>` | Import known cells from an RLE string (`?` is unknown, `!` separates generations). |

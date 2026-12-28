@@ -31,6 +31,8 @@ pub enum ConfigHelpField {
     ReverseSearchOrder,
     /// The new-state field.
     NewState,
+    /// The random-probability field.
+    RandomProbability,
     /// The phase-saving field.
     PhaseSaving,
     /// The lookahead field.
@@ -76,6 +78,7 @@ impl ConfigHelpField {
             Self::SearchOrder,
             Self::ReverseSearchOrder,
             Self::NewState,
+            Self::RandomProbability,
             Self::PhaseSaving,
             Self::Lookahead,
             Self::Backjump,
@@ -123,6 +126,7 @@ impl ConfigHelpField {
             Self::SearchOrder => "Search order",
             Self::ReverseSearchOrder => "Reverse search order",
             Self::NewState => "New state",
+            Self::RandomProbability => "Random probability",
             Self::PhaseSaving => "Phase saving",
             Self::Lookahead => "Lookahead",
             Self::Backjump => "Backjump",
@@ -161,6 +165,9 @@ impl ConfigHelpField {
             }
             Self::ReverseSearchOrder => "Start the search from the far end of the chosen order.",
             Self::NewState => "How unknown cells are guessed during search.",
+            Self::RandomProbability => {
+                "Chance (0-100%) of guessing non-background when New state is random (two-state rules)."
+            }
             Self::PhaseSaving => {
                 "Experimental: try each cell's last assigned state first. Not a general speedup over plain search."
             }
@@ -212,6 +219,7 @@ impl ConfigHelpField {
             Self::SearchOrder => "search_order",
             Self::ReverseSearchOrder => "reverse_search_order",
             Self::NewState => "new_state",
+            Self::RandomProbability => "random_probability",
             Self::PhaseSaving => "phase_saving",
             Self::Lookahead => "lookahead",
             Self::Backjump => "backjump",
@@ -361,7 +369,8 @@ mod tests {
         assert!(fields.contains(&ConfigHelpField::RuleString));
         assert!(fields.contains(&ConfigHelpField::KnownCells));
         assert!(fields.contains(&ConfigHelpField::DisableFront));
-        assert_eq!(fields.len(), 25);
+        assert!(fields.contains(&ConfigHelpField::RandomProbability));
+        assert_eq!(fields.len(), 26);
     }
 
     #[test]

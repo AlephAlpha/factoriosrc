@@ -67,6 +67,7 @@ pub enum ConfigField {
     SearchOrder,
     ReverseSearchOrder,
     NewState,
+    RandomProbability,
     PhaseSaving,
     Lookahead,
     Backjump,
@@ -102,6 +103,7 @@ impl ConfigField {
             Self::SearchOrder,
             Self::ReverseSearchOrder,
             Self::NewState,
+            Self::RandomProbability,
             Self::Seed,
             Self::MaxPopulation,
             Self::ReduceMaxPopulation,
@@ -137,6 +139,7 @@ impl ConfigField {
             Self::SearchOrder => "Order",
             Self::ReverseSearchOrder => "Reverse order",
             Self::NewState => "New state",
+            Self::RandomProbability => "Rand prob",
             Self::PhaseSaving => "Phase saving",
             Self::Lookahead => "Lookahead",
             Self::Backjump => "Backjump",
@@ -167,6 +170,7 @@ impl ConfigField {
                 | Self::Dx
                 | Self::Dy
                 | Self::DiagonalWidth
+                | Self::RandomProbability
                 | Self::Seed
                 | Self::MaxPopulation
                 | Self::NogoodCapacity
@@ -292,6 +296,9 @@ impl ConfigState {
             ConfigField::SearchOrder => cfg.search_order.map_or(String::new(), |o| o.to_string()),
             ConfigField::ReverseSearchOrder => cfg.reverse_search_order.to_string(),
             ConfigField::NewState => cfg.new_state.to_string(),
+            ConfigField::RandomProbability => cfg
+                .random_probability
+                .map_or(String::new(), |p| p.to_string()),
             ConfigField::PhaseSaving => cfg.phase_saving.to_string(),
             ConfigField::Lookahead => cfg.lookahead.to_string(),
             ConfigField::Backjump => cfg.backjump.to_string(),
@@ -376,6 +383,23 @@ impl ConfigState {
                         return;
                     };
                     self.working_config.diagonal_width = Some(v);
+                }
+            }
+            ConfigField::RandomProbability => {
+                if self.edit_buffer.is_empty() {
+                    self.working_config.random_probability = None;
+                } else {
+                    let Ok(v) = self.edit_buffer.parse::<u32>() else {
+                        self.error =
+                            Some("random probability must be between 0 and 100".to_string());
+                        return;
+                    };
+                    if v > 100 {
+                        self.error =
+                            Some("random probability must be between 0 and 100".to_string());
+                        return;
+                    }
+                    self.working_config.random_probability = Some(v);
                 }
             }
             ConfigField::Seed => {
@@ -539,6 +563,13 @@ impl ConfigState {
                 match self.working_config.diagonal_width {
                     Some(_) => self.working_config.diagonal_width = None,
                     None => self.working_config.diagonal_width = Some(0),
+                }
+                self.edit_buffer = self.field_value(field);
+            }
+            ConfigField::RandomProbability => {
+                match self.working_config.random_probability {
+                    Some(_) => self.working_config.random_probability = None,
+                    None => self.working_config.random_probability = Some(50),
                 }
                 self.edit_buffer = self.field_value(field);
             }
@@ -2233,11 +2264,49 @@ mod tests {
         config.remove("skip_subsymmetry").unwrap();
         config.remove("reverse_search_order").unwrap();
         config.remove("disable_front").unwrap();
+        config.remove("random_probability").unwrap();
         let loaded = App::parse_saved_json(&value.to_string()).unwrap();
         assert!(loaded.world.config().skip_subperiod);
         assert!(!loaded.world.config().skip_subsymmetry);
         assert!(!loaded.world.config().reverse_search_order);
         assert!(!loaded.world.config().disable_front);
+        assert_eq!(loaded.world.config().random_probability, None);
+    }
+
+    #[test]
+    fn config_field_edits_random_probability() {
+        let mut state = test_config_state();
+        state.focus_index = state
+            .fields
+            .iter()
+            .position(|field| *field == ConfigField::RandomProbability)
+            .expect("random probability field should exist");
+
+        assert_eq!(state.field_value(ConfigField::RandomProbability), "");
+        state.cycle_field(ConfigField::RandomProbability, true);
+        assert_eq!(state.working_config.random_probability, Some(50));
+        assert_eq!(state.field_value(ConfigField::RandomProbability), "50");
+        state.cycle_field(ConfigField::RandomProbability, true);
+        assert_eq!(state.working_config.random_probability, None);
+
+        for (input, expected) in [
+            ("20", Some(20)),
+            ("0", Some(0)),
+            ("100", Some(100)),
+            ("", None),
+        ] {
+            state.edit_buffer = input.to_string();
+            state.commit_edit();
+            assert_eq!(state.working_config.random_probability, expected);
+            assert!(state.error.is_none());
+        }
+
+        for bad in ["101", "abc", "-5"] {
+            state.edit_buffer = bad.to_string();
+            state.commit_edit();
+            assert!(state.error.is_some(), "input {bad} should be rejected");
+            assert_eq!(state.working_config.random_probability, None);
+        }
     }
 
     #[test]
