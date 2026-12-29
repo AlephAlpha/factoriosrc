@@ -513,6 +513,7 @@ impl App {
         }
 
         let mut should_open_known_cells_editor = false;
+        let mut should_confirm_reset = false;
 
         ui.add_enabled_ui(
             self.mode == Mode::Configuring && self.known_cells_editor.is_none(),
@@ -1023,12 +1024,26 @@ impl App {
                                 ui.end_row();
                             });
                     });
+
+                    ui.add_space(4.0);
+                    if ui
+                        .button("Reset")
+                        .on_hover_text(
+                            "Restore the default search settings. You will be asked to confirm.",
+                        )
+                        .clicked()
+                    {
+                        should_confirm_reset = true;
+                    }
                 });
             },
         );
 
         if should_open_known_cells_editor {
             self.open_known_cells_editor();
+        }
+        if should_confirm_reset {
+            self.confirm_reset_config = true;
         }
     }
 
@@ -1193,6 +1208,43 @@ impl App {
     /// Ensure generation stays within bounds when workspace controls mutate it.
     pub fn clamp_workspace_generation(&mut self) {
         self.clamp_generation_to_active();
+    }
+
+    /// Confirmation for resetting the editable configuration.
+    pub fn reset_config_modal(&mut self, ctx: &Context) {
+        if !self.confirm_reset_config {
+            return;
+        }
+
+        let mut reset = false;
+        let mut cancel = false;
+        egui::Modal::new(egui::Id::unique("reset_config_modal")).show(ctx, |ui| {
+            ui.set_max_width(360.0);
+            ui.heading("Reset configuration");
+            ui.add_space(4.0);
+            ui.label(
+                "Reset all editable search settings to their defaults and clear known cells?",
+            );
+            ui.label(muted(
+                "The current search and its results are kept. The new settings take effect when you start a new search.",
+            ));
+            ui.add_space(8.0);
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+                if ui.button("Reset").clicked() {
+                    reset = true;
+                }
+            });
+        });
+
+        if reset {
+            self.reset_config();
+        } else if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.confirm_reset_config = false;
+        }
     }
 
     /// The on-demand help window.

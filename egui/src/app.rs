@@ -66,6 +66,18 @@ pub struct AppConfig {
     pub export: Option<String>,
 }
 
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            config: Config::default(),
+            step: 100_000,
+            increase_world_size: false,
+            no_stop: false,
+            export: None,
+        }
+    }
+}
+
 /// Application modes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -147,6 +159,8 @@ pub struct App {
     pub elapsed: Duration,
     /// A proxy metric for search progress.
     pub cells_checked: usize,
+    /// Whether the reset-configuration confirmation is open.
+    pub confirm_reset_config: bool,
     /// A path to save the search state.
     #[cfg(all(feature = "save", not(target_arch = "wasm32")))]
     pub save: Option<PathBuf>,
@@ -154,15 +168,8 @@ pub struct App {
 
 impl Default for App {
     fn default() -> Self {
-        let config = AppConfig {
-            config: Config::new("R3,C2,S2,B3,N+", 16, 16, 1),
-            step: 100_000,
-            increase_world_size: false,
-            no_stop: false,
-            export: None,
-        };
         Self {
-            config,
+            config: AppConfig::default(),
             mode: Mode::Configuring,
             chrome: ChromeState::default(),
             known_cells_editor: None,
@@ -175,6 +182,7 @@ impl Default for App {
             status: Status::NotStarted,
             elapsed: Duration::default(),
             cells_checked: 0,
+            confirm_reset_config: false,
             #[cfg(all(feature = "save", not(target_arch = "wasm32")))]
             save: None,
         }
@@ -217,6 +225,7 @@ impl EframeApp for App {
 
         self.help_window(ui.ctx());
         self.known_cells_window(ui.ctx());
+        self.reset_config_modal(ui.ctx());
     }
 
     fn on_exit(&mut self, _gl: Option<&GlowContext>) {
@@ -337,6 +346,14 @@ impl App {
         self.clamp_generation_to_active();
         self.generation = 0;
         self.cells_checked = 0;
+    }
+
+    /// Restore the editable search configuration to defaults.
+    ///
+    /// The current search, its results, and UI visibility are left unchanged.
+    pub fn reset_config(&mut self) {
+        self.config = AppConfig::default();
+        self.confirm_reset_config = false;
     }
 
     /// Send an event to the search thread to save the current state.
@@ -791,5 +808,26 @@ mod tests {
         app.config.config = Config::new("3457/357/5", 3, 3, 1);
         app.live_snapshot = Some(snapshot("3o!"));
         assert_eq!(app.current_apgcode(), None);
+    }
+
+    #[test]
+    fn reset_config_restores_defaults_without_touching_ui_state() {
+        let mut app = App::default();
+        app.config.config = Config::new("B3/S23", 6, 4, 2);
+        app.config.config.known_cells = vec![KnownCell::new(1, 1, 0, CellState::Alive)];
+        app.config.config.max_population = Some(3);
+        app.config.increase_world_size = true;
+        app.config.no_stop = true;
+        app.config.export = Some("results/{index}".to_string());
+        app.confirm_reset_config = true;
+        app.chrome.show_details = true;
+        app.mode = Mode::Running;
+
+        app.reset_config();
+
+        assert_eq!(app.config, AppConfig::default());
+        assert!(!app.confirm_reset_config);
+        assert!(app.chrome.show_details);
+        assert_eq!(app.mode, Mode::Running);
     }
 }

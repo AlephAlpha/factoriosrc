@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format is concise a
 - `random_probability` configuration field (optional percentage `0` to `100`), `--random-probability <PERCENT>` CLI option, TUI field, and GUI/web control. Biases `random` new-state guesses on two-state rules.
 - apgcode output for two-state rules: `--format apgcode` and an `apgcode` field in non-TUI JSON, `.apgcode` templates for result file export, and Copy apgcode controls in the TUI (`a`) and GUI/web.
 - `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
+- `Reset` controls in the TUI configuration form and GUI/web configuration sidebar. After confirmation they restore the editable search settings and known cells to defaults without changing the current search or its results.
 
 ### Changed
 

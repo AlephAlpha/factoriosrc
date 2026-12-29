@@ -53,6 +53,35 @@ pub enum Mode {
     Usage,
 }
 
+/// A confirmation requested by the configuration form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigConfirm {
+    /// Apply the edited configuration, which may discard search progress.
+    Apply,
+    /// Restore the edited configuration to its defaults.
+    Reset,
+}
+
+impl ConfigConfirm {
+    pub(crate) const fn message(self) -> &'static str {
+        match self {
+            Self::Apply => {
+                "Changing the configuration will reset all search progress.\n\nAre you sure? ([y]/[n])"
+            }
+            Self::Reset => {
+                "Reset search settings to defaults and clear known cells?\nThe current search is unchanged until you apply.\n\nAre you sure? ([y]/[n])"
+            }
+        }
+    }
+
+    pub(crate) const fn title(self) -> &'static str {
+        match self {
+            Self::Apply => "Confirm",
+            Self::Reset => "Reset configuration",
+        }
+    }
+}
+
 /// Fields in the configuration form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigField {
@@ -86,6 +115,7 @@ pub enum ConfigField {
     NoStop,
     ExportResults,
     Apply,
+    Reset,
     Cancel,
 }
 
@@ -122,6 +152,7 @@ impl ConfigField {
             Self::NogoodCapacity,
             Self::Activity,
             Self::Apply,
+            Self::Reset,
             Self::Cancel,
         ]
     }
@@ -157,7 +188,7 @@ impl ConfigField {
             Self::IncreaseWorldSize => "Increase size",
             Self::NoStop => "No stop",
             Self::ExportResults => "Export results",
-            Self::Apply | Self::Cancel => "",
+            Self::Apply | Self::Reset | Self::Cancel => "",
         }
     }
 
@@ -202,7 +233,7 @@ impl ConfigField {
     }
 
     pub const fn is_button(self) -> bool {
-        matches!(self, Self::Apply | Self::Cancel)
+        matches!(self, Self::Apply | Self::Reset | Self::Cancel)
     }
 
     /// Whether this field belongs to the experimental group.
@@ -265,7 +296,7 @@ pub struct ConfigState {
     pub focus_index: usize,
     pub edit_buffer: String,
     pub error: Option<String>,
-    pub show_confirm: bool,
+    pub confirm: Option<ConfigConfirm>,
     pub scroll_offset: Cell<usize>,
 }
 
@@ -320,7 +351,7 @@ impl ConfigState {
             ConfigField::IncreaseWorldSize => self.increase_world_size.to_string(),
             ConfigField::NoStop => self.no_stop.to_string(),
             ConfigField::ExportResults => self.export.clone().unwrap_or_default(),
-            ConfigField::Apply | ConfigField::Cancel => String::new(),
+            ConfigField::Apply | ConfigField::Reset | ConfigField::Cancel => String::new(),
         }
     }
 
@@ -932,22 +963,16 @@ impl App {
         if self.config_state.is_none() {
             return;
         }
-        if self
-            .config_state
-            .as_ref()
-            .is_some_and(|state| state.show_confirm)
-        {
+        if let Some(confirm) = self.config_state.as_ref().and_then(|state| state.confirm) {
             if matches!(mouse.action, MouseAction::LeftDown) {
                 let rect = centered_popup_rect(
                     self.ui_state.terminal_area,
-                    &Text::from(
-                        "Changing the configuration will reset all search progress.\n\nAre you sure? ([y]/[n])",
-                    ),
+                    &Text::from(confirm.message()),
                 );
                 if point_in_rect(mouse.column, mouse.row, rect) {
-                    self.apply_config_with_confirmation(true);
+                    self.confirm_config_action(confirm);
                 } else if let Some(state) = &mut self.config_state {
-                    state.show_confirm = false;
+                    state.confirm = None;
                 }
             }
             return;
@@ -1011,6 +1036,7 @@ impl App {
                     .expect("config state should exist after setting focus");
                 match field {
                     ConfigField::Apply => self.apply_config(),
+                    ConfigField::Reset => self.request_reset_config(),
                     ConfigField::Cancel => self.cancel_config(),
                     ConfigField::KnownCells => {
                         self.handle_config_event(KeyCode::Enter);
@@ -1463,7 +1489,7 @@ impl App {
             focus_index: 0,
             edit_buffer: String::new(),
             error: None,
-            show_confirm: false,
+            confirm: None,
             scroll_offset: Cell::new(0),
         };
         state.edit_buffer = state.field_value(ConfigField::RuleString);
@@ -1475,6 +1501,34 @@ impl App {
     pub fn cancel_config(&mut self) {
         self.config_state = None;
         self.mode = Mode::Paused;
+    }
+
+    /// Restore the edited configuration to defaults without applying it.
+    fn reset_config(&mut self) {
+        let Some(state) = &mut self.config_state else {
+            return;
+        };
+        state.working_config = Config::default();
+        state.increase_world_size = false;
+        state.no_stop = false;
+        state.export = None;
+        state.error = None;
+        state.confirm = None;
+        let field = state.fields[state.focus_index];
+        state.edit_buffer = state.field_value(field);
+    }
+
+    const fn request_reset_config(&mut self) {
+        if let Some(state) = &mut self.config_state {
+            state.confirm = Some(ConfigConfirm::Reset);
+        }
+    }
+
+    fn confirm_config_action(&mut self, confirm: ConfigConfirm) {
+        match confirm {
+            ConfigConfirm::Apply => self.apply_config_with_confirmation(true),
+            ConfigConfirm::Reset => self.reset_config(),
+        }
     }
 
     /// Apply the working configuration, rebuilding the World.
@@ -1504,8 +1558,8 @@ impl App {
         let search_started =
             self.world.status() != Status::NotStarted || !self.solutions.is_empty();
 
-        if search_started && !confirmed && !state.show_confirm {
-            state.show_confirm = true;
+        if search_started && !confirmed {
+            state.confirm = Some(ConfigConfirm::Apply);
             return;
         }
 
@@ -1533,14 +1587,12 @@ impl App {
     /// Handle a key event in config mode.
     fn handle_config_event(&mut self, key: KeyCode) {
         // Confirm dialog state.
-        if self.config_state.as_ref().is_some_and(|s| s.show_confirm) {
+        if let Some(confirm) = self.config_state.as_ref().and_then(|state| state.confirm) {
             match key {
-                KeyCode::Char('y' | 'Y') => {
-                    self.apply_config_with_confirmation(true);
-                }
+                KeyCode::Char('y' | 'Y') => self.confirm_config_action(confirm),
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => {
-                    if let Some(s) = &mut self.config_state {
-                        s.show_confirm = false;
+                    if let Some(state) = &mut self.config_state {
+                        state.confirm = None;
                     }
                 }
                 _ => {}
@@ -1574,6 +1626,7 @@ impl App {
                 if field.is_button() {
                     match field {
                         ConfigField::Apply => self.apply_config(),
+                        ConfigField::Reset => self.request_reset_config(),
                         ConfigField::Cancel => self.cancel_config(),
                         _ => unreachable!(),
                     }
@@ -1633,6 +1686,7 @@ impl App {
             }
             KeyCode::Char(' ') => match field {
                 ConfigField::Apply => self.apply_config(),
+                ConfigField::Reset => self.request_reset_config(),
                 ConfigField::Cancel => self.cancel_config(),
                 _ if field.is_direct_edit()
                     && let Some(s) = &mut self.config_state =>
@@ -2061,7 +2115,7 @@ mod tests {
             focus_index: 0,
             edit_buffer: String::new(),
             error: None,
-            show_confirm: false,
+            confirm: None,
             scroll_offset: Cell::new(0),
         }
     }
@@ -2399,7 +2453,7 @@ mod tests {
 
         if let Some(state) = &mut app.config_state {
             state.working_config.width = 9;
-            state.show_confirm = true;
+            state.confirm = Some(ConfigConfirm::Apply);
         }
 
         app.handle_config_event(KeyCode::Char('y'));
@@ -2407,6 +2461,74 @@ mod tests {
         assert_eq!(app.world.config().width, 9);
         assert!(app.config_state.is_none());
         assert_eq!(app.mode, Mode::Paused);
+    }
+
+    #[test]
+    fn confirming_config_reset_only_restores_the_form() {
+        let mut app = test_app();
+        app.solutions.push(vec![app.world.rle(0, true)]);
+        app.enter_config_mode();
+
+        if let Some(state) = &mut app.config_state {
+            state.working_config = Config::new("B3/S23", 6, 4, 2);
+            state.working_config.known_cells = vec![KnownCell::new(1, 1, 0, CellState::Alive)];
+            state.increase_world_size = true;
+            state.no_stop = true;
+            state.export = Some("results/{index}".to_string());
+            state.focus_index = state
+                .fields
+                .iter()
+                .position(|field| *field == ConfigField::Reset)
+                .expect("reset field exists");
+        }
+
+        app.handle_config_event(KeyCode::Enter);
+        assert_eq!(
+            app.config_state.as_ref().and_then(|state| state.confirm),
+            Some(ConfigConfirm::Reset)
+        );
+        assert_eq!(
+            app.config_state
+                .as_ref()
+                .map(|state| state.working_config.width),
+            Some(6)
+        );
+        assert_eq!(app.world.config().width, 8);
+
+        app.handle_config_event(KeyCode::Char('y'));
+
+        let state = app.config_state.as_ref().expect("config form stays open");
+        assert_eq!(state.working_config, Config::default());
+        assert!(state.working_config.known_cells.is_empty());
+        assert!(!state.increase_world_size);
+        assert!(!state.no_stop);
+        assert_eq!(state.export, None);
+        assert_eq!(state.confirm, None);
+        assert_eq!(app.world.config().width, 8);
+        assert_eq!(app.solutions.len(), 1);
+        assert_eq!(app.mode, Mode::Config);
+    }
+
+    #[test]
+    fn cancelling_config_reset_keeps_edited_values() {
+        let mut app = test_app();
+        app.enter_config_mode();
+        if let Some(state) = &mut app.config_state {
+            state.working_config.width = 9;
+            state.focus_index = state
+                .fields
+                .iter()
+                .position(|field| *field == ConfigField::Reset)
+                .expect("reset field exists");
+        }
+
+        app.handle_config_event(KeyCode::Char(' '));
+        app.handle_config_event(KeyCode::Char('n'));
+
+        let state = app.config_state.as_ref().expect("config form stays open");
+        assert_eq!(state.working_config.width, 9);
+        assert_eq!(state.confirm, None);
+        assert_eq!(app.mode, Mode::Config);
     }
 
     #[test]

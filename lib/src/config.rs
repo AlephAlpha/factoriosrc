@@ -444,6 +444,13 @@ pub struct Config {
     pub reduce_max_population: bool,
 }
 
+impl Default for Config {
+    /// Create the default search configuration used by the apps.
+    fn default() -> Self {
+        Self::new("R3,C2,S2,B3,N+", 16, 16, 1)
+    }
+}
+
 impl Config {
     /// Create a new configuration.
     #[inline]

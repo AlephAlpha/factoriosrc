@@ -1,4 +1,4 @@
-use crate::app::{App, ConfigField, MarkRleInput, Mode, ViewportOffset};
+use crate::app::{App, ConfigConfirm, ConfigField, MarkRleInput, Mode, ViewportOffset};
 use crate::layout::{
     centered_popup_rect, clamp_scroll_offset, split_grid_scrollable_area, split_main_layout,
     split_mark_layout, split_scrollable_area, split_vertical_scrollable_area,
@@ -151,6 +151,7 @@ const fn config_field_help(field: ConfigField) -> &'static str {
         ConfigField::NoStop => SearchControlHelpField::NoStop.short_help(),
         ConfigField::ExportResults => SearchControlHelpField::ExportResults.short_help(),
         ConfigField::Apply => "Validate the current settings and rebuild the search world.",
+        ConfigField::Reset => "Restore the default search settings in this form.",
         ConfigField::Cancel => "Discard configuration edits and return to the search view.",
     }
 }
@@ -245,8 +246,8 @@ impl App {
         match self.mode {
             Mode::Config => {
                 self.render_config_form(frame, area);
-                if self.config_state.as_ref().is_some_and(|s| s.show_confirm) {
-                    self.render_config_confirm(frame, area);
+                if let Some(confirm) = self.config_state.as_ref().and_then(|state| state.confirm) {
+                    self.render_config_confirm(frame, area, confirm);
                 }
             }
             Mode::MarkKnown => {
@@ -664,6 +665,7 @@ impl App {
                 prev_experimental = false;
                 let btn_text = match field {
                     ConfigField::Apply => "[ Apply ]".to_string(),
+                    ConfigField::Reset => "[ Reset ]".to_string(),
                     ConfigField::Cancel => "[ Cancel ]".to_string(),
                     _ => unreachable!(),
                 };
@@ -842,13 +844,13 @@ impl App {
         }
     }
 
-    /// Render the confirm dialog for applying config changes.
-    fn render_config_confirm(&self, frame: &mut Frame, area: Rect) {
+    /// Render a confirmation dialog for the configuration form.
+    fn render_config_confirm(&self, frame: &mut Frame, area: Rect, confirm: ConfigConfirm) {
         self.render_popup(
             frame,
             area,
-            "Changing the configuration will reset all search progress.\n\nAre you sure? ([y]/[n])",
-            "Confirm",
+            confirm.message(),
+            confirm.title(),
             Palette::new().warning,
         );
     }
