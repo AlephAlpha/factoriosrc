@@ -31,21 +31,35 @@ Long-term direction: after the search core and interfaces mature, factoriosrc ma
 
 - [ ] Improve the search algorithm, or support multiple search algorithms.
   - [x] SAT/CDCL and constraint-programming ideas ([docs/dev/sat-ideas.md](docs/dev/sat-ideas.md)); exploration closed, retained options opt-in.
-  - [ ] Ideas from row-by-row searchers such as [qfind](https://github.com/Matthias-Merzenich/qfind).
+  - [ ] Row-by-row search inspired by [qfind](https://github.com/Matthias-Merzenich/qfind); may need a separate backend and design note.
   - [ ] Automatic per-workload strategy selection or portfolio.
   - [ ] Parallel root decomposition and parallel search.
   - [ ] Component decomposition and caching by boundary signature.
   - [ ] Less redundant descriptor work in the plain hot path.
   - [ ] Build-level optimization (PGO, BOLT).
-- [ ] Support searching non-periodic patterns (for example, finding a parent).
+- [ ] Support more general spacetime domains and boundary conditions ([notes](docs/dev/flexible-search.md)).
+  - [ ] Non-periodic or open time axis (for example, parent search).
+  - [ ] Partial temporal periodicity and ignored cells ([rlifesrc#278](https://github.com/AlephAlpha/rlifesrc/issues/278)).
+  - [ ] Different periods for different regions.
+  - [ ] Spatial periodicity (torus/cylinder) for agars and wicks.
+  - [ ] Selectable boundary conditions: fixed background, periodic, open/don't-care.
 - [ ] Support more symmetries and transformations ([rlifesrc#51](https://github.com/AlephAlpha/rlifesrc/issues/51)).
   - [ ] Support hexagonal symmetries and transformations.
   - [ ] Support custom symmetries and transformations (including skew-gutter-like symmetries).
-  - [ ] Design a DSL for symmetries, transformations, and known cells.
+  - [ ] Support gutter and other minor static symmetries.
   - [x] Separate symmetries and transformations into another crate (`ca-symmetry`, shared by `ca-rules2` and `factoriosrc-lib`).
+- [ ] Flexible constraint DSL for search setup ([notes](docs/dev/flexible-search.md)).
+  - [ ] Design a serializable constraint model for cells, regions, and affine transformations.
+  - [ ] Express known cells and the existing RLE/click inputs through the constraint model.
+  - [ ] Support cell states, cross-generation equality/inequality, and transformed-region equality/inequality.
+  - [ ] Express partial periodicity and ignored cells/regions with the DSL.
+  - [ ] Cover LifeFind-style use cases (for example, phoenix, glide symmetry, known-rule constraints).
+  - [ ] Add textual syntax, save/load support, and UI input.
+  - [ ] Support general logical expressions ([rlifesrc#365](https://github.com/AlephAlpha/rlifesrc/issues/365)); may need a separate backend.
 - [ ] Support extra rule families beyond rlifesrc.
   - [x] Higher-range outer-totalistic rules.
   - [ ] Larger non-totalistic and weighted/custom neighborhoods.
+- [ ] Search for unknown rules, as in LLS and LifeFind; may need a separate SAT/CP backend.
 - [x] Validate that the configured symmetry and transformation are compatible with the rule.
 - [ ] More search and output options.
   - [ ] Minimum population constraint ([rlifesrc#177](https://github.com/AlephAlpha/rlifesrc/issues/177)); deferred.
