@@ -43,13 +43,13 @@ Resume a saved search:
 cargo run --bin factoriosrc-tui --release -- load save.json
 ```
 
-In an interactive terminal the TUI starts; otherwise the program falls back to non-TUI output. Add `--no-tui` to force non-TUI output (with `--format rle`, `json`, or `human`).
+In an interactive terminal the TUI starts; otherwise the program falls back to non-TUI output. Add `--no-tui` to force non-TUI output (with `--format rle`, `json`, `human`, or `apgcode`).
 
 TUI controls:
 
 - `o`: open the configuration form.
 - Arrow keys / `PgUp` / `PgDn`: pan or scroll.
-- `c`: copy the current RLE text.
+- `c` / `a`: copy the current RLE text / generation apgcode.
 - `h`: open the help window.
 
 See [docs/cli.md](docs/cli.md) for the command-line reference and non-TUI JSON output, and [docs/reference.md](docs/reference.md) for rules, symmetries, settings, and controls.

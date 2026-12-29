@@ -55,9 +55,9 @@ Long-term direction: after the search core and interfaces mature, factoriosrc ma
   - [ ] Design a DSL for defining symmetries and transformations. The same DSL could express known cells.
   - [x] Separate symmetries and transformations into another crate (`ca-symmetry`, shared by `ca-rules2` and `factoriosrc-lib`).
 - [ ] More search and output options.
-  - [ ] Minimum population constraint ([rlifesrc#177](https://github.com/AlephAlpha/rlifesrc/issues/177)).
+  - [ ] Minimum population constraint ([rlifesrc#177](https://github.com/AlephAlpha/rlifesrc/issues/177)); deferred (upstream semantics unclear).
   - [x] Configurable probability for random guessing ([rlifesrc#180](https://github.com/AlephAlpha/rlifesrc/issues/180)).
-  - [ ] Output results as apgcode alongside RLE.
+  - [x] Output results as apgcode alongside RLE (two-state rules).
   - [x] Import known cells from RLE strings (`?` leaves a cell unknown and `!` separates generations).
   - [x] Option to disable non-empty front pruning (`disable_front`, default off).
 - [x] A seedable RNG ([rlifesrc#183](https://github.com/AlephAlpha/rlifesrc/issues/183)).

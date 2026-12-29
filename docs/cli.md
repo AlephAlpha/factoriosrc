@@ -45,10 +45,10 @@ Search control and output options:
 | `--step <N>` | Display/update interval in search steps. In non-TUI mode, output is printed every `N` steps; if omitted, only the final result is printed. |
 | `--increase-world-size` | Restart with a larger world after the search is exhausted. |
 | `--no-stop` | Keep searching after the first solution. |
-| `--export-results <TEMPLATE>` | Export each found solution as compact RLE files. TUI mode only. |
+| `--export-results <TEMPLATE>` | Export each found solution as RLE files, or apgcode with `.apgcode` templates. TUI mode only. |
 | `--save <PATH>` | Save search state on exit. TUI mode only; ignored with `--no-tui`. |
 | `--no-tui` | Force non-TUI output. |
-| `--format <FORMAT>` | Non-TUI output format: `rle` (default), `json`, or `human`. |
+| `--format <FORMAT>` | Non-TUI output format: `rle` (default), `json`, `human`, or `apgcode` (two-state rules). |
 | `-g, --generation <GEN>` | Generation to print in non-TUI mode (default `0`). |
 
 Experimental options `--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, `--nogood-capacity`, and `--activity` are all opt-in. See [reference.md](reference.md#search-settings) and `new --help`.
@@ -59,7 +59,8 @@ Experimental options `--phase-saving`, `--lookahead`, `--backjump`, `--nogood`, 
 
 - Numeric fields can be zero-padded, for example `{index:04}`.
 - `rule`, `symmetry`, and `transformation` are sanitized for filenames; use `{rule:raw}` and similar to keep them unchanged.
-- Parent directories are created automatically, and `.rle` is appended if missing.
+- Parent directories are created automatically, and `.rle` is appended if missing (or `.apgcode` for `.apgcode` templates).
+- Templates ending in `.apgcode` write single-generation apgcode instead of compact RLE (two-state rules only).
 - If the period is greater than 1 and the template has no `{generation}` placeholder, `_g<generation>` is added before the extension.
 - All found solutions are written; existing files with the same name are overwritten.
 
@@ -89,7 +90,7 @@ factoriosrc-tui load save.json --no-tui --format json --generation 1
 
 ## Non-TUI output
 
-RLE output prints the compact RLE pattern on success. Human output prints a status/summary line and then the RLE. JSON output prints one JSON object per update line.
+RLE output prints the compact RLE pattern on success. Apgcode output (`--format apgcode`) prints the cycle apgcode on success (two-state rules only). Human output prints a status/summary line and then the RLE. JSON output prints one JSON object per update line.
 
 The JSON object has these fields:
 
@@ -109,6 +110,7 @@ The JSON object has these fields:
 | `search_stats` | Object with `steps` and `conflicts`. |
 | `nogood` | `null`, or an object with `learned`, `hits`, `fired`, and `reductions`. |
 | `rle` | Compact RLE string when the status is `Solved`, otherwise `null`. |
+| `apgcode` | Cycle apgcode when the status is `Solved` (two-state rules), otherwise `null`. |
 
 Example:
 
@@ -117,7 +119,7 @@ factoriosrc-tui new --no-tui --format json -r B3/S23 3 3 1
 ```
 
 ```json
-{"cells_checked":25,"elapsed_secs":0.000253363,"generation":0,"max_population":null,"min_population":4,"nogood":null,"nogood_capacity":null,"nogood_entries":null,"population":4,"rle":"x = 3, y = 3, rule = B3/S23\nbo$obo$bo!","search_stats":{"conflicts":2,"steps":9},"status":"Solved","steps":9,"world_size":25}
+{"apgcode":"xs4_252","cells_checked":25,"elapsed_secs":0.000034896,"generation":0,"max_population":null,"min_population":4,"nogood":null,"nogood_capacity":null,"nogood_entries":null,"population":4,"rle":"x = 3, y = 3, rule = B3/S23\nbo$obo$bo!","search_stats":{"conflicts":2,"steps":9},"status":"Solved","steps":9,"world_size":25}
 ```
 
 In non-TUI mode the search cannot be paused and `--save` is ignored. Kill the process or use `--no-stop`/`--step` as appropriate when scripting.

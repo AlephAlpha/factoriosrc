@@ -213,6 +213,15 @@ impl App {
                     self.copy_current_rle(ui.ctx());
                 }
             });
+            ui.add_enabled_ui(self.current_apgcode().is_some(), |ui| {
+                if ui
+                    .button("Copy apgcode")
+                    .on_hover_text(help::COPY_APGCODE_TOOLTIP)
+                    .clicked()
+                {
+                    self.copy_current_apgcode(ui.ctx());
+                }
+            });
 
             if self.mode != Mode::Configuring {
                 let config_label = if self.chrome.show_config {

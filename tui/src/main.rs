@@ -25,6 +25,9 @@ fn run_no_tui(
     generation: i32,
     no_stop: bool,
 ) -> Result<()> {
+    if format == OutputFormat::Apgcode && world.num_states() > 2 {
+        color_eyre::eyre::bail!("apgcode output requires a two-state rule");
+    }
     let start = Instant::now();
 
     loop {
@@ -37,8 +40,14 @@ fn run_no_tui(
                     println!("{}", world.rle(generation, true));
                 }
             }
+            OutputFormat::Apgcode => {
+                if solved && let Some(apgcode) = world.cycle_apgcode() {
+                    println!("{apgcode}");
+                }
+            }
             OutputFormat::Json => {
                 let rle = solved.then(|| world.rle(generation, true));
+                let apgcode = solved.then(|| world.cycle_apgcode()).flatten();
                 let nogood = world.nogood_stats().map(|stats| {
                     serde_json::json!({
                         "learned": stats.learned,
@@ -70,6 +79,7 @@ fn run_no_tui(
                     },
                     "nogood": nogood,
                     "rle": rle,
+                    "apgcode": apgcode,
                 });
                 println!("{output}");
             }
@@ -151,4 +161,26 @@ fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use factoriosrc_lib::{Config, KnownCell};
+
+    #[test]
+    fn run_no_tui_apgcode_checks_rule_states() {
+        let block_cfg = Config::new("B3/S23", 3, 3, 1).with_known_cells([
+            KnownCell::new(0, 0, 0, factoriosrc_lib::CellState::Alive),
+            KnownCell::new(1, 0, 0, factoriosrc_lib::CellState::Alive),
+            KnownCell::new(0, 1, 0, factoriosrc_lib::CellState::Alive),
+            KnownCell::new(1, 1, 0, factoriosrc_lib::CellState::Alive),
+        ]);
+        let mut world = World::new(block_cfg).unwrap();
+        assert!(run_no_tui(&mut world, None, OutputFormat::Apgcode, 0, false).is_ok());
+
+        let gen_cfg = Config::new("3457/357/5", 3, 3, 1);
+        let mut gen_world = World::new(gen_cfg).unwrap();
+        assert!(run_no_tui(&mut gen_world, None, OutputFormat::Apgcode, 0, false).is_err());
+    }
 }

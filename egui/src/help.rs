@@ -1,4 +1,5 @@
 pub const COPY_RLE_TOOLTIP: &str = "Copy the visible RLE text.";
+pub const COPY_APGCODE_TOOLTIP: &str = "Copy the visible generation as apgcode (two-state only).";
 pub const CONFIG_TOGGLE_TOOLTIP: &str =
     "Show or hide the configuration sidebar while viewing results.";
 pub const DETAILS_TOGGLE_TOOLTIP: &str = "Show or hide the details sidebar.";
@@ -39,8 +40,9 @@ pub const SEARCH_ACTIONS: [(&str, &str); 7] = [
     ("Stop", "Discard the session and return to setup mode."),
 ];
 
-pub const WORKSPACE_ACTIONS: [(&str, &str); 6] = [
+pub const WORKSPACE_ACTIONS: [(&str, &str); 7] = [
     ("Copy RLE", COPY_RLE_TOOLTIP),
+    ("Copy apgcode", COPY_APGCODE_TOOLTIP),
     ("Config", CONFIG_TOGGLE_TOOLTIP),
     ("Details", DETAILS_TOGGLE_TOOLTIP),
     ("History", HISTORY_TOGGLE_TOOLTIP),

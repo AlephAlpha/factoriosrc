@@ -8,12 +8,13 @@ use crate::{
 };
 use color_eyre::{Result, eyre::eyre};
 use crossterm::event::KeyCode;
-#[cfg(not(target_arch = "wasm32"))]
-use factoriosrc_lib::save_generation;
 use factoriosrc_lib::{
     CellState, Config, ExportFields, KnownCell, NewState, RleImportOptions, RleMergeMode,
-    SearchOrder, Status, Symmetry, Template, Transformation, World, import_known_cells_rle,
+    SearchOrder, Status, Symmetry, Template, Transformation, World, apgcode_from_rle,
+    import_known_cells_rle,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use factoriosrc_lib::{save_apgcode, save_generation};
 use ratatui::{
     layout::{Margin, Rect},
     text::Text,
@@ -621,6 +622,9 @@ pub struct App {
     /// Whether to set the clipboard content on the next iteration.
     #[serde(skip)]
     pub should_copy: bool,
+    /// Whether to copy the current apgcode on the next iteration.
+    #[serde(skip)]
+    pub should_copy_apgcode: bool,
     /// Whether the application should quit.
     #[serde(skip)]
     pub should_quit: bool,
@@ -677,6 +681,7 @@ impl App {
         let solutions = Vec::new();
         let viewing_solution = None;
         let should_copy = false;
+        let should_copy_apgcode = false;
         let should_quit = false;
         let increase_world_size = args.increase_world_size;
         let no_stop = args.no_stop;
@@ -699,6 +704,7 @@ impl App {
             solutions,
             viewing_solution,
             should_copy,
+            should_copy_apgcode,
             should_quit,
             increase_world_size,
             no_stop,
@@ -1203,6 +1209,9 @@ impl App {
             KeyCode::Char('c' | 'C') => {
                 self.should_copy = true;
             }
+            KeyCode::Char('a' | 'A') => {
+                self.should_copy_apgcode = true;
+            }
             _ => {}
         }
     }
@@ -1239,6 +1248,9 @@ impl App {
             }
             KeyCode::Char('c' | 'C') => {
                 self.should_copy = true;
+            }
+            KeyCode::Char('a' | 'A') => {
+                self.should_copy_apgcode = true;
             }
             _ => {}
         }
@@ -1327,10 +1339,26 @@ impl App {
         for t in 0..config.period {
             let fields =
                 ExportFields::from_config(&config, index, t, self.world.population(t as i32));
-            let rle = self.world.rle(t as i32, true);
-            match save_generation(&template, &fields, &rle) {
-                Ok(path) => paths.push(path),
-                Err(e) => error = Some(e),
+            if template
+                .expand(&fields)
+                .to_lowercase()
+                .ends_with(".apgcode")
+            {
+                let Some(apgcode) = self.world.apgcode(t as i32) else {
+                    self.export_message =
+                        Some("apgcode export requires a two-state rule".to_string());
+                    return;
+                };
+                match save_apgcode(&template, &fields, &apgcode) {
+                    Ok(path) => paths.push(path),
+                    Err(e) => error = Some(e),
+                }
+            } else {
+                let rle = self.world.rle(t as i32, true);
+                match save_generation(&template, &fields, &rle) {
+                    Ok(path) => paths.push(path),
+                    Err(e) => error = Some(e),
+                }
             }
         }
         if let Some(error) = error {
@@ -1346,6 +1374,16 @@ impl App {
                 format!("Exported solution {index} to {}", first.display())
             });
         }
+    }
+
+    /// Get the apgcode for the current view (world or stored solution).
+    ///
+    /// Returns `None` for rules with more than two states.
+    pub fn current_apgcode(&self) -> Option<String> {
+        if self.world.num_states() > 2 {
+            return None;
+        }
+        apgcode_from_rle(&self.current_rle())
     }
 
     /// Print the last found solution in RLE format.
@@ -2654,5 +2692,83 @@ mod tests {
 
         app.update(TermEvent::KeyPress(KeyCode::Esc));
         assert_eq!(app.mode, Mode::Config);
+    }
+
+    fn block_world(rule: &str) -> World {
+        let mut config = Config::new(rule, 3, 3, 1);
+        for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            config
+                .known_cells
+                .push(KnownCell::new(x, y, 0, CellState::Alive));
+        }
+        World::new(config).unwrap()
+    }
+
+    #[test]
+    fn apgcode_copy_keys_and_current_view() {
+        let mut app = test_app();
+        app.handle_paused_key(KeyCode::Char('a'));
+        assert!(app.should_copy_apgcode);
+        assert!(!app.should_copy);
+        app.should_copy_apgcode = false;
+        app.handle_running_key(KeyCode::Char('A'));
+        assert!(app.should_copy_apgcode);
+
+        app.should_copy_apgcode = false;
+        app.world = block_world("B3/S23");
+        app.viewing_solution = None;
+        app.generation = 0;
+        assert_eq!(app.current_apgcode().as_deref(), Some("xs4_33"));
+
+        // Stored solution being viewed takes precedence over the world.
+        app.solutions = vec![vec!["3o!".to_string()]];
+        app.viewing_solution = Some(0);
+        assert_eq!(app.current_apgcode().as_deref(), Some("xs3_7"));
+        app.viewing_solution = None;
+
+        app.world = block_world("3457/357/5");
+        assert_eq!(app.current_apgcode(), None);
+    }
+
+    #[test]
+    fn apgcode_template_export_writes_files_and_rejects_multistate() {
+        let dir = std::env::temp_dir().join(format!(
+            "factoriosrc-apgcode-export-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let mut app = test_app();
+        app.world = block_world("B3/S23");
+        app.solutions = vec![vec!["2o$2o!".to_string()]];
+        app.export = Some(format!("{}/res_{{index:03}}.apgcode", dir.display()));
+        app.export_solution();
+
+        assert!(
+            app.export_message
+                .as_deref()
+                .unwrap()
+                .starts_with("Exported solution")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("res_001.apgcode")).unwrap(),
+            "xs4_33"
+        );
+
+        let mut gen_app = test_app();
+        gen_app.world = block_world("3457/357/5");
+        gen_app.solutions = vec![vec!["A".to_string()]];
+        gen_app.export = Some(format!("{}/gen_{{index}}.apgcode", dir.display()));
+        gen_app.export_solution();
+        assert!(
+            gen_app
+                .export_message
+                .as_deref()
+                .unwrap()
+                .contains("two-state")
+        );
+        assert!(!dir.join("gen_1.apgcode").exists());
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -194,14 +194,15 @@ impl Search {
 
     /// Save the solution that was just found to files, if export is enabled.
     ///
-    /// Each generation of the solution is written to its own compact RLE
-    /// file, using the export template. The solution index is 1-based. On
-    /// the web there is no file system, so this does nothing there.
+    /// Each generation of the solution is written to its own RLE file (or
+    /// apgcode file for `.apgcode` templates), using the export template. The
+    /// solution index is 1-based. On the web there is no file system, so this
+    /// does nothing there.
     fn export_solution(&mut self) {
         self.exported += 1;
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use factoriosrc_lib::{ExportFields, Template, save_generation};
+            use factoriosrc_lib::{ExportFields, Template, save_apgcode, save_generation};
 
             let Some(template_str) = self.export.as_deref().filter(|s| !s.is_empty()) else {
                 return;
@@ -215,10 +216,25 @@ impl Search {
             for t in 0..config.period {
                 let fields =
                     ExportFields::from_config(&config, index, t, self.world.population(t as i32));
-                let rle = self.world.rle(t as i32, true);
-                match save_generation(&template, &fields, &rle) {
-                    Ok(path) => log::info!("Saved result to {}", path.display()),
-                    Err(e) => log::error!("Failed to save result: {e}"),
+                if template
+                    .expand(&fields)
+                    .to_lowercase()
+                    .ends_with(".apgcode")
+                {
+                    let Some(apgcode) = self.world.apgcode(t as i32) else {
+                        log::error!("apgcode export requires a two-state rule");
+                        break;
+                    };
+                    match save_apgcode(&template, &fields, &apgcode) {
+                        Ok(path) => log::info!("Saved result to {}", path.display()),
+                        Err(e) => log::error!("Failed to save result: {e}"),
+                    }
+                } else {
+                    let rle = self.world.rle(t as i32, true);
+                    match save_generation(&template, &fields, &rle) {
+                        Ok(path) => log::info!("Saved result to {}", path.display()),
+                        Err(e) => log::error!("Failed to save result: {e}"),
+                    }
                 }
             }
         }

@@ -99,6 +99,15 @@ The editors accept the same RLE syntax (including Generations dying-state letter
 
 Cell constraints are checked against the world size and period; all known cells in the final configuration must lie inside the current world.
 
+## Apgcode output
+
+apgcode is available for two-state rules only. Only `Alive` cells encode as 1; dead and unknown cells encode as 0. Two formats are produced:
+
+- **Cycle apgcode** (`xs<pop>_...`, `xp<period>_...`, or `xq<period>_...`): for complete assignments, using the fundamental period (`--format apgcode` and the non-TUI JSON `apgcode` field).
+- **Single-generation apgcode** (`xs<pop>_...`): one generation for copying and `.apgcode` file export. The `xs` prefix is a single-frame container and does not assert a still life.
+
+The Wechsler body is normalized over rotations, reflections, and position, so orientation and box position are not preserved; use RLE when exact placement matters. `.apgcode` export templates write one single-generation file per generation with the `.apgcode` extension, and require a two-state rule.
+
 ## Interface notes
 
 ### TUI
@@ -108,10 +117,10 @@ The TUI starts automatically when stdout is a TTY; otherwise use `--no-tui` or a
 - `o`: open configuration.
 - Arrow keys / `PgUp` / `PgDn`: pan or scroll.
 - `Space`/`Enter`: start or pause; `=`/`-`: change displayed generation; `n`/`p`: browse found solutions.
-- `c`: copy current RLE; `h`: help; `q`/`Esc`: quit or close the current overlay.
+- `c`: copy current RLE; `a`: copy current generation as apgcode; `h`: help; `q`/`Esc`: quit or close the current overlay.
 
 ### GUI and web UI
 
-The configuration sidebar contains the search settings, search controls, and known-cells editor. Once a search is running, the Config, Details, and History buttons control the sidebars around the result view. **Copy RLE** copies the visible generation.
+The configuration sidebar contains the search settings, search controls, and known-cells editor. Once a search is running, the Config, Details, and History buttons control the sidebars around the result view. **Copy RLE** copies the visible generation, and **Copy apgcode** copies it as single-generation apgcode (two-state rules only).
 
 The desktop GUI uses native file dialogs and can export solutions to files. The web UI runs the search in a WebWorker and uses browser downloads/uploads for save files; local result export is not available in the browser. See [save-format.md](save-format.md) for save compatibility.

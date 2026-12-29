@@ -18,6 +18,8 @@ pub enum OutputFormat {
     Json,
     /// Human-readable summary.
     Human,
+    /// Cycle apgcode of a complete solution (two-state rules only).
+    Apgcode,
 }
 
 /// A simple tool to search for patterns in Factorio and other cellular automata.
@@ -81,7 +83,7 @@ pub struct NewArgs {
     #[arg(long, help_heading = "Search control")]
     pub no_stop: bool,
 
-    /// Save every found solution to files as compact RLE.
+    /// Save every found solution to files as compact RLE or apgcode.
     ///
     /// The value is a file-name template. It may contain `{placeholder}`
     /// fields: `rule`, `width`, `height`, `period`, `dx`, `dy`, `symmetry`,
@@ -93,9 +95,11 @@ pub struct NewArgs {
     /// file names; use the `raw` spec (e.g. `{rule:raw}`) to keep them as-is.
     ///
     /// Parent directories are created if necessary, and the `.rle` extension
-    /// is appended if the name does not already end with it. If the period is
-    /// greater than 1 and the template does not contain `{generation}`, a
-    /// `_g<generation>` suffix is added before the extension.
+    /// is appended if the name does not already end with it. Templates ending
+    /// in `.apgcode` write single-generation apgcode (two-state rules only)
+    /// with the `.apgcode` extension. If the period is greater than 1 and the
+    /// template does not contain `{generation}`, a `_g<generation>` suffix is
+    /// added before the extension.
     ///
     /// Leave this empty or omit it to disable result export.
     ///
@@ -640,6 +644,37 @@ mod tests {
             append_rle_known_cells(&mut unset, &[("test".to_string(), "o!".to_string())],).is_ok()
         );
         assert_eq!(unset.known_cells.len(), 1);
+    }
+
+    #[test]
+    fn cli_parses_apgcode_format() {
+        let new_args = Cli::try_parse_from([
+            "factoriosrc-tui",
+            "new",
+            "3",
+            "3",
+            "1",
+            "--format",
+            "apgcode",
+        ])
+        .unwrap();
+        match new_args.command {
+            Command::New(new_args) => assert_eq!(new_args.format, OutputFormat::Apgcode),
+            Command::Load(_) => panic!("expected new subcommand"),
+        }
+
+        let load_args = Cli::try_parse_from([
+            "factoriosrc-tui",
+            "load",
+            "save.json",
+            "--format",
+            "apgcode",
+        ])
+        .unwrap();
+        match load_args.command {
+            Command::Load(load_args) => assert_eq!(load_args.format, OutputFormat::Apgcode),
+            Command::New(_) => panic!("expected load subcommand"),
+        }
     }
 
     #[test]

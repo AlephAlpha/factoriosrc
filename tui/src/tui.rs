@@ -131,6 +131,17 @@ impl Tui {
                 }
             }
 
+            if self.app.should_copy_apgcode {
+                self.app.should_copy_apgcode = false;
+                if let Some(apgcode) = self.app.current_apgcode() {
+                    if let Ok(mut cb) = Clipboard::new() {
+                        let _ = cb.set_text(&apgcode);
+                    }
+                } else {
+                    self.app.error_message = Some("apgcode requires a two-state rule".to_string());
+                }
+            }
+
             self.draw()?;
         }
 

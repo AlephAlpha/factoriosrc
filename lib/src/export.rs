@@ -479,9 +479,39 @@ pub fn save_generation(
     fields: &ExportFields,
     rle: &str,
 ) -> Result<PathBuf, ExportError> {
+    save_file(template, fields, rle, "rle")
+}
+
+/// Write one generation of a solution to a file in apgcode format.
+///
+/// Like [`save_generation`], except the recognized and default extension is
+/// `.apgcode` instead of `.rle`.
+///
+/// This function is not available on `wasm32`.
+///
+/// # Errors
+///
+/// Returns an [`ExportError`] if the file cannot be created or written.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn save_apgcode(
+    template: &Template,
+    fields: &ExportFields,
+    apgcode: &str,
+) -> Result<PathBuf, ExportError> {
+    save_file(template, fields, apgcode, "apgcode")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_file(
+    template: &Template,
+    fields: &ExportFields,
+    content: &str,
+    extension: &str,
+) -> Result<PathBuf, ExportError> {
     let name = template.expand(fields);
-    let (stem, extension) = if name.to_lowercase().ends_with(".rle") {
-        name.split_at(name.len() - 4)
+    let suffix = format!(".{extension}");
+    let (stem, ext) = if name.to_lowercase().ends_with(&suffix) {
+        name.split_at(name.len() - suffix.len())
     } else {
         (name.as_str(), "")
     };
@@ -489,10 +519,10 @@ pub fn save_generation(
     if fields.period > 1 && !template.has_generation() {
         name.push_str(&format!("_g{}", fields.generation));
     }
-    if extension.is_empty() {
-        name.push_str(".rle");
+    if ext.is_empty() {
+        name.push_str(&suffix);
     } else {
-        name.push_str(extension);
+        name.push_str(ext);
     }
     let path = PathBuf::from(&name);
     if let Some(parent) = path.parent()
@@ -503,7 +533,7 @@ pub fn save_generation(
             source,
         })?;
     }
-    std::fs::write(&path, rle).map_err(|source| ExportError::Write {
+    std::fs::write(&path, content).map_err(|source| ExportError::Write {
         path: path.clone(),
         source,
     })?;
@@ -685,6 +715,28 @@ mod tests {
         let path = save_generation(&template, &fields(&config, 1, 0), "x = 1, y = 1!\n").unwrap();
         assert_eq!(path, dir.join("a/b/1_g0.rle"));
         assert!(path.is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn save_apgcode_uses_apgcode_extension_and_generation_suffix() {
+        let config = sample_config();
+        let dir = unique_temp_dir();
+
+        let template = Template::parse(&format!("{}/{{index}}", dir.display())).unwrap();
+        let path = save_apgcode(&template, &fields(&config, 2, 1), "xs4_33").unwrap();
+        assert_eq!(path, dir.join("2_g1.apgcode"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "xs4_33");
+
+        let explicit = Template::parse(&format!("{}/{{index}}.apgcode", dir.display())).unwrap();
+        let path2 = save_apgcode(&explicit, &fields(&config, 3, 0), "xs4_33").unwrap();
+        assert_eq!(path2, dir.join("3_g0.apgcode"));
+
+        let upper = Template::parse(&format!("{}/{{index}}.APGCODE", dir.display())).unwrap();
+        let path3 = save_apgcode(&upper, &fields(&config, 4, 0), "xs4_33").unwrap();
+        assert_eq!(path3, dir.join("4_g0.APGCODE"));
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

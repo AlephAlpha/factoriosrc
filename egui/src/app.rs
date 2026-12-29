@@ -9,8 +9,8 @@ use documented::{Documented, DocumentedFields};
 use eframe::{App as EframeApp, Frame, glow::Context as GlowContext};
 use egui::{CentralPanel, Context, Panel, Ui};
 use factoriosrc_lib::{
-    CellState, Config, KnownCell, RleImportOptions, RleMergeMode, Status, format_known_cells_rle,
-    import_known_cells_rle,
+    CellState, Config, KnownCell, RleImportOptions, RleMergeMode, Status, apgcode_from_rle,
+    format_known_cells_rle, import_known_cells_rle,
 };
 #[cfg(feature = "save")]
 use serde::{Deserialize, Serialize};
@@ -46,7 +46,7 @@ pub struct AppConfig {
     /// The search will continue until no more solutions exist, or paused by the user.
     pub no_stop: bool,
 
-    /// A file-name template for exporting found solutions to compact RLE files.
+    /// A file-name template for exporting found solutions to RLE or apgcode files.
     ///
     /// [`None`] or an empty string means that result export is disabled.
     ///
@@ -56,9 +56,10 @@ pub struct AppConfig {
     /// a format spec, e.g. `{index:04}`. The `rule`, `symmetry`, and
     /// `transformation` fields are sanitized for file names unless the `raw`
     /// spec is used. Parent directories are created as needed, and the
-    /// `.rle` extension is appended if missing. If the period is greater than
-    /// 1 and the template does not contain `{generation}`, a `_g<generation>`
-    /// suffix is added before the extension.
+    /// `.rle` extension is appended if missing; templates ending in
+    /// `.apgcode` write apgcode (two-state rules only) instead. If the period
+    /// is greater than 1 and the template does not contain `{generation}`, a
+    /// `_g<generation>` suffix is added before the extension.
     ///
     /// Only used on native platforms; the web UI cannot write files.
     #[cfg_attr(feature = "save", serde(default))]
@@ -515,6 +516,21 @@ impl App {
         }
     }
 
+    /// Return the apgcode of the generation currently shown in the workspace.
+    pub fn current_apgcode(&self) -> Option<String> {
+        if self.config.config.parse_rule().ok()?.states > 2 {
+            return None;
+        }
+        apgcode_from_rle(self.current_rle()?)
+    }
+
+    /// Copy the currently displayed generation's apgcode to the clipboard.
+    pub fn copy_current_apgcode(&self, ctx: &Context) {
+        if let Some(apgcode) = self.current_apgcode() {
+            ctx.copy_text(apgcode);
+        }
+    }
+
     /// Select a stored solution in the workspace.
     pub fn select_solution(&mut self, index: usize) {
         if let Some(solution) = self.solutions.get(index) {
@@ -744,5 +760,36 @@ mod tests {
         let mut expected = before;
         expected.sort_by_key(|c| (c.x, c.y, c.t));
         assert_eq!(after, expected);
+    }
+
+    #[test]
+    fn current_apgcode_reads_active_snapshot_and_respects_rule_states() {
+        let mut app = App::default();
+        app.config.config = Config::new("B3/S23", 3, 3, 1);
+        let snapshot = |rle: &str| SearchSnapshot {
+            status: Status::Solved,
+            running: false,
+            elapsed: Duration::ZERO,
+            generations: vec![GenerationSnapshot {
+                generation: 0,
+                population: 4,
+                rle: rle.to_string(),
+            }],
+            cells_checked: 0,
+            error: None,
+        };
+        app.live_snapshot = Some(snapshot("x = 2, y = 2, rule = B3/S23\n2o$2o!"));
+        assert_eq!(app.current_apgcode().as_deref(), Some("xs4_33"));
+
+        // Stored solutions take precedence when viewing one.
+        app.solutions = vec![snapshot("3o!")];
+        app.viewing_solution = Some(0);
+        assert_eq!(app.current_apgcode().as_deref(), Some("xs3_7"));
+
+        // Generations rules return None even when a generation has no dying letters.
+        app.viewing_solution = None;
+        app.config.config = Config::new("3457/357/5", 3, 3, 1);
+        app.live_snapshot = Some(snapshot("3o!"));
+        assert_eq!(app.current_apgcode(), None);
     }
 }

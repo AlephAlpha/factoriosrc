@@ -114,6 +114,7 @@ const fn help_text() -> &'static str {
      \n\
      General\n\
      [c]             Copy the current RLE text\n\
+     [a]             Copy current generation as apgcode (2-state)\n\
      [h]             Open or close this help window\n\
      [q]/[Esc]       Quit or close the current overlay"
 }

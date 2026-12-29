@@ -291,7 +291,7 @@ impl SearchControlHelpField {
             }
             Self::NoStop => "Keep searching after the first solution instead of pausing.",
             Self::ExportResults => {
-                "Save every found solution as compact RLE files using a filename template."
+                "Save found solutions to files; .apgcode templates write apgcode."
             }
             Self::Step => "Display and update interval in search steps.",
         }
