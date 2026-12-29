@@ -48,13 +48,19 @@ fn main() {
             .dyn_into::<web_sys::HtmlCanvasElement>()
             .expect("the_canvas_id was not a HtmlCanvasElement");
 
-        eframe::WebRunner::new()
+        let start_result = eframe::WebRunner::new()
             .start(
                 canvas,
                 web_options,
                 Box::new(|_cc| Ok(Box::new(App::default()))),
             )
-            .await
-            .expect("Failed to start the web app");
+            .await;
+
+        // Remove the loading text once the app has started.
+        if let Some(loading_text) = document.get_element_by_id("loading_text") {
+            loading_text.remove();
+        }
+
+        start_result.expect("Failed to start the web app");
     });
 }
