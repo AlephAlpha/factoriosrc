@@ -10,6 +10,8 @@ pub const RESULT_GRID_TOOLTIP: &str = "Show the result as a cell grid.";
 pub const RESULT_RLE_TOOLTIP: &str = "Show the raw RLE text.";
 pub const RESULT_ZOOM_TOOLTIP: &str =
     "Zoom the result grid relative to Fit. Scrollbars pan when zoomed in.";
+pub const RESET_CONFIG_TOOLTIP: &str =
+    "Restore the default search settings. You will be asked to confirm.";
 pub const HISTORY_TOGGLE_TOOLTIP: &str = "Show or hide the stored-solution history sidebar.";
 pub const LIVE_HISTORY_TOOLTIP: &str = "Return to the live search snapshot.";
 pub const HISTORY_ENTRY_TOOLTIP: &str = "View this stored solution in the workspace.";
@@ -31,7 +33,7 @@ pub const KNOWN_CELLS_RLE_LOAD_TOOLTIP: &str =
 pub const POPULATION_TOOLTIP: &str = "Population on the currently displayed generation.";
 pub const CHECKED_TOOLTIP: &str = "The number of state assignments made by the search so far.";
 
-pub const SEARCH_ACTIONS: [(&str, &str); 7] = [
+pub const SEARCH_ACTIONS: [(&str, &str); 8] = [
     (
         "New",
         "Validate the current config and create a search session.",
@@ -42,6 +44,7 @@ pub const SEARCH_ACTIONS: [(&str, &str); 7] = [
     ("Pause", "Stop after the current step batch."),
     ("Save", "Write the current search state to a file."),
     ("Stop", "Discard the session and return to setup mode."),
+    ("Reset", RESET_CONFIG_TOOLTIP),
 ];
 
 pub const WORKSPACE_ACTIONS: [(&str, &str); 9] = [
@@ -59,10 +62,21 @@ pub const WORKSPACE_ACTIONS: [(&str, &str); 9] = [
     ("Generation", GENERATION_TOOLTIP),
 ];
 
-pub const KNOWN_CELLS_ACTIONS: [(&str, &str); 5] = [
+pub const KNOWN_CELLS_ACTIONS: [(&str, &str); 10] = [
     ("Edit known cells", KNOWN_CELLS_EDIT_TOOLTIP),
+    (
+        "Cell grid",
+        "Tap or click a cell to cycle unknown -> alive -> dead -> unknown; drag to paint.",
+    ),
     ("Clear Gen", KNOWN_CELLS_CLEAR_GEN_TOOLTIP),
     ("Clear All", KNOWN_CELLS_CLEAR_ALL_TOOLTIP),
     ("Apply", KNOWN_CELLS_APPLY_TOOLTIP),
     ("Cancel", KNOWN_CELLS_CANCEL_TOOLTIP),
+    ("RLE text", KNOWN_CELLS_RLE_TOOLTIP),
+    ("Merge", KNOWN_CELLS_RLE_MERGE_TOOLTIP),
+    ("Replace gens", KNOWN_CELLS_RLE_REPLACE_TOOLTIP),
+    ("Load current gen into text", KNOWN_CELLS_RLE_LOAD_TOOLTIP),
 ];
+
+pub const STATUS_ITEMS: [(&str, &str); 2] =
+    [("Pop", POPULATION_TOOLTIP), ("Checked", CHECKED_TOOLTIP)];

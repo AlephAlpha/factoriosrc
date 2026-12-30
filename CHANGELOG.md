@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format is concise a
 - `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
 - `Reset` controls in the TUI configuration form and GUI/web configuration sidebar. After confirmation they restore the editable search settings and known cells to defaults without changing the current search or its results.
 - Cell-grid result viewer in the GUI and web workspace, with Grid/RLE switching, zoom controls, and Fit. Results are cached by source and generation; live grids refresh at most ten times per second and never add rendering work to the search thread or WebWorker.
+- Tap-accessible help in the GUI and web UI: each configuration field label has a `?` button that opens its help in a popup, and the Help window now also lists status metrics, Reset, and the known-cells grid and RLE actions so no tooltip text is hover-only. Its Option reference explains every Symmetry, Transformation, Search order, and New state value, including compatibility requirements.
 
 ### Changed
 

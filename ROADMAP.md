@@ -76,7 +76,7 @@ Long-term direction: after the search core and interfaces mature, factoriosrc ma
   - [x] Support mouse input in the TUI.
   - [x] Set cells to be known by clicking in the TUI and GUI.
   - [x] Show results as a cell grid with zoom/fit controls.
-  - [ ] Make help touch-accessible instead of hover-only.
+  - [x] Make help touch-accessible instead of hover-only.
   - [ ] Automatically save search state in the browser cache ([rlifesrc#366](https://github.com/AlephAlpha/rlifesrc/issues/366)).
   - [ ] Make the UI responsive on narrow screens.
 - [ ] Better documentation.

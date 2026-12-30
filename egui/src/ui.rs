@@ -5,8 +5,9 @@ use crate::{
     theme::{Palette, badge_text, muted, rle_layout_job, section_title},
 };
 use egui::{
-    Align, Button, CollapsingHeader, Color32, ComboBox, Context, DragValue, Grid, Label, Layout,
-    RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind, TextEdit, Ui, Window, vec2,
+    Align, Button, CollapsingHeader, Color32, ComboBox, Context, CursorIcon, DragValue, Grid,
+    Label, Layout, PopupCloseBehavior, RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind,
+    TextEdit, Ui, Window, vec2,
 };
 use factoriosrc_lib::{
     CellState, Config, ConfigHelpField, DEFAULT_EXPORT_TEMPLATE, KnownCell, NewState, RleMergeMode,
@@ -144,6 +145,43 @@ fn normalize_help_text(text: &str) -> String {
     }
 
     out.replace("<sub>", "").replace("</sub>", "")
+}
+
+/// A tappable help trigger that opens its text in a popup.
+///
+/// The popup stays open until the trigger is tapped again, the user taps
+/// elsewhere, or Escape is pressed.
+fn help_button(ui: &mut Ui, help: &str) -> egui::Response {
+    let palette = Palette::new();
+    let response = ui
+        .add(
+            Button::new(RichText::new("?").strong().color(palette.accent))
+                .frame(false)
+                .min_size(vec2(28.0, 24.0)),
+        )
+        .on_hover_cursor(CursorIcon::Help);
+    if response.clicked() {
+        // The popup renders on the following frame.
+        ui.ctx().request_repaint();
+    }
+
+    egui::Popup::from_toggle_button_response(&response)
+        .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+        .gap(4.0)
+        .show(|ui| {
+            ui.set_max_width(280.0);
+            ui.label(help);
+        });
+    response
+}
+
+/// A field label with both hover help and a tap-friendly help trigger.
+fn help_label(ui: &mut Ui, label: &str, help: &str) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.label(label).on_hover_text(help);
+        help_button(ui, help);
+    });
 }
 
 impl App {
@@ -533,8 +571,7 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("rule")
-                                    .on_hover_text(ConfigHelpField::RuleString.short_help());
+                                help_label(ui, "rule", ConfigHelpField::RuleString.short_help());
                                 ui.horizontal(|ui| {
                                     if let Some(error) = &preview.rule_error {
                                         ui.label(RichText::new("ERR").color(Color32::RED))
@@ -559,15 +596,13 @@ impl App {
                                 if config.requires_square() {
                                     let mut size = config.width;
 
-                                    ui.label("width")
-                                        .on_hover_text(ConfigHelpField::Width.short_help());
+                                    help_label(ui, "width", ConfigHelpField::Width.short_help());
                                     ui.add(
                                         DragValue::new(&mut size).speed(0.1).range(1..=u16::MAX),
                                     );
                                     ui.end_row();
 
-                                    ui.label("height")
-                                        .on_hover_text(ConfigHelpField::Height.short_help());
+                                    help_label(ui, "height", ConfigHelpField::Height.short_help());
                                     ui.add(
                                         DragValue::new(&mut size).speed(0.1).range(1..=u16::MAX),
                                     );
@@ -576,8 +611,7 @@ impl App {
                                     config.width = size;
                                     config.height = size;
                                 } else {
-                                    ui.label("width")
-                                        .on_hover_text(ConfigHelpField::Width.short_help());
+                                    help_label(ui, "width", ConfigHelpField::Width.short_help());
                                     ui.add(
                                         DragValue::new(&mut config.width)
                                             .speed(0.1)
@@ -585,8 +619,7 @@ impl App {
                                     );
                                     ui.end_row();
 
-                                    ui.label("height")
-                                        .on_hover_text(ConfigHelpField::Height.short_help());
+                                    help_label(ui, "height", ConfigHelpField::Height.short_help());
                                     ui.add(
                                         DragValue::new(&mut config.height)
                                             .speed(0.1)
@@ -595,8 +628,7 @@ impl App {
                                     ui.end_row();
                                 }
 
-                                ui.label("period")
-                                    .on_hover_text(ConfigHelpField::Period.short_help());
+                                help_label(ui, "period", ConfigHelpField::Period.short_help());
                                 ui.add(
                                     DragValue::new(&mut config.period)
                                         .speed(0.1)
@@ -619,8 +651,7 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("symmetry")
-                                    .on_hover_text(ConfigHelpField::Symmetry.short_help());
+                                help_label(ui, "symmetry", ConfigHelpField::Symmetry.short_help());
                                 ComboBox::from_id_salt("symmetry")
                                     .selected_text(config.symmetry.to_string())
                                     .show_ui(ui, |ui| {
@@ -635,8 +666,11 @@ impl App {
                                     });
                                 ui.end_row();
 
-                                ui.label("transformation")
-                                    .on_hover_text(ConfigHelpField::Transformation.short_help());
+                                help_label(
+                                    ui,
+                                    "transformation",
+                                    ConfigHelpField::Transformation.short_help(),
+                                );
                                 ComboBox::from_id_salt("transformation")
                                     .selected_text(config.transformation.to_string())
                                     .show_ui(ui, |ui| {
@@ -656,8 +690,7 @@ impl App {
                                     | TranslationCondition::NoHorizontal
                                     | TranslationCondition::NoVertical
                                     | TranslationCondition::NoTranslation => {
-                                        ui.label("dx")
-                                            .on_hover_text(ConfigHelpField::Dx.short_help());
+                                        help_label(ui, "dx", ConfigHelpField::Dx.short_help());
                                         ui.add_enabled(
                                             matches!(
                                                 translation_condition,
@@ -670,8 +703,7 @@ impl App {
                                         );
                                         ui.end_row();
 
-                                        ui.label("dy")
-                                            .on_hover_text(ConfigHelpField::Dy.short_help());
+                                        help_label(ui, "dy", ConfigHelpField::Dy.short_help());
                                         ui.add_enabled(
                                             matches!(
                                                 translation_condition,
@@ -687,13 +719,11 @@ impl App {
                                     TranslationCondition::Diagonal => {
                                         let mut translation = config.dx;
 
-                                        ui.label("dx")
-                                            .on_hover_text(ConfigHelpField::Dx.short_help());
+                                        help_label(ui, "dx", ConfigHelpField::Dx.short_help());
                                         ui.add(DragValue::new(&mut translation).speed(0.1));
                                         ui.end_row();
 
-                                        ui.label("dy")
-                                            .on_hover_text(ConfigHelpField::Dy.short_help());
+                                        help_label(ui, "dy", ConfigHelpField::Dy.short_help());
                                         ui.add(DragValue::new(&mut translation).speed(0.1));
                                         ui.end_row();
 
@@ -704,13 +734,11 @@ impl App {
                                         let mut dx: i32 = config.dx;
                                         let mut dy: i32 = config.dy;
 
-                                        ui.label("dx")
-                                            .on_hover_text(ConfigHelpField::Dx.short_help());
+                                        help_label(ui, "dx", ConfigHelpField::Dx.short_help());
                                         ui.add(DragValue::new(&mut dx).speed(0.1));
                                         ui.end_row();
 
-                                        ui.label("dy")
-                                            .on_hover_text(ConfigHelpField::Dy.short_help());
+                                        help_label(ui, "dy", ConfigHelpField::Dy.short_help());
                                         ui.add(DragValue::new(&mut dy).speed(0.1));
                                         ui.end_row();
 
@@ -735,8 +763,11 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("search order")
-                                    .on_hover_text(ConfigHelpField::SearchOrder.short_help());
+                                help_label(
+                                    ui,
+                                    "search order",
+                                    ConfigHelpField::SearchOrder.short_help(),
+                                );
                                 ComboBox::from_id_salt("search_order")
                                     .selected_text(config.search_order.map_or_else(
                                         || "auto".to_owned(),
@@ -758,14 +789,15 @@ impl App {
                                     });
                                 ui.end_row();
 
-                                ui.label("reverse order").on_hover_text(
+                                help_label(
+                                    ui,
+                                    "reverse order",
                                     ConfigHelpField::ReverseSearchOrder.short_help(),
                                 );
                                 ui.checkbox(&mut config.reverse_search_order, "");
                                 ui.end_row();
 
-                                ui.label("new state")
-                                    .on_hover_text(ConfigHelpField::NewState.short_help());
+                                help_label(ui, "new state", ConfigHelpField::NewState.short_help());
                                 ComboBox::from_id_salt("new_state")
                                     .selected_text(config.new_state.to_string())
                                     .show_ui(ui, |ui| {
@@ -780,8 +812,11 @@ impl App {
                                     });
                                 ui.end_row();
 
-                                ui.label("rand prob")
-                                    .on_hover_text(ConfigHelpField::RandomProbability.short_help());
+                                help_label(
+                                    ui,
+                                    "rand prob",
+                                    ConfigHelpField::RandomProbability.short_help(),
+                                );
                                 ui.add_enabled_ui(config.new_state == NewState::Random, |ui| {
                                     ui.horizontal(|ui| {
                                         let mut checked = config.random_probability.is_some();
@@ -805,8 +840,7 @@ impl App {
                                 });
                                 ui.end_row();
 
-                                ui.label("seed")
-                                    .on_hover_text(ConfigHelpField::Seed.short_help());
+                                help_label(ui, "seed", ConfigHelpField::Seed.short_help());
                                 ui.add_enabled_ui(config.new_state == NewState::Random, |ui| {
                                     ui.horizontal(|ui| {
                                         let mut checked = config.seed.is_some();
@@ -832,28 +866,35 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("phase saving")
-                                    .on_hover_text(ConfigHelpField::PhaseSaving.short_help());
+                                help_label(
+                                    ui,
+                                    "phase saving",
+                                    ConfigHelpField::PhaseSaving.short_help(),
+                                );
                                 ui.checkbox(&mut config.phase_saving, "");
                                 ui.end_row();
 
-                                ui.label("lookahead")
-                                    .on_hover_text(ConfigHelpField::Lookahead.short_help());
+                                help_label(
+                                    ui,
+                                    "lookahead",
+                                    ConfigHelpField::Lookahead.short_help(),
+                                );
                                 ui.checkbox(&mut config.lookahead, "");
                                 ui.end_row();
 
-                                ui.label("backjump")
-                                    .on_hover_text(ConfigHelpField::Backjump.short_help());
+                                help_label(ui, "backjump", ConfigHelpField::Backjump.short_help());
                                 ui.checkbox(&mut config.backjump, "");
                                 ui.end_row();
 
-                                ui.label("nogood")
-                                    .on_hover_text(ConfigHelpField::Nogood.short_help());
+                                help_label(ui, "nogood", ConfigHelpField::Nogood.short_help());
                                 ui.checkbox(&mut config.nogood, "");
                                 ui.end_row();
 
-                                ui.label("nogood capacity")
-                                    .on_hover_text(ConfigHelpField::NogoodCapacity.short_help());
+                                help_label(
+                                    ui,
+                                    "nogood capacity",
+                                    ConfigHelpField::NogoodCapacity.short_help(),
+                                );
                                 ui.horizontal(|ui| {
                                     let mut checked = config.nogood_capacity.is_some();
                                     ui.checkbox(&mut checked, "");
@@ -871,8 +912,7 @@ impl App {
                                 });
                                 ui.end_row();
 
-                                ui.label("activity")
-                                    .on_hover_text(ConfigHelpField::Activity.short_help());
+                                help_label(ui, "activity", ConfigHelpField::Activity.short_help());
                                 ui.checkbox(&mut config.activity, "");
                                 ui.end_row();
                             });
@@ -883,8 +923,11 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("diagonal width")
-                                    .on_hover_text(ConfigHelpField::DiagonalWidth.short_help());
+                                help_label(
+                                    ui,
+                                    "diagonal width",
+                                    ConfigHelpField::DiagonalWidth.short_help(),
+                                );
                                 ui.add_enabled_ui(!config.requires_no_diagonal_width(), |ui| {
                                     ui.horizontal(|ui| {
                                         let mut checked = config.diagonal_width.is_some();
@@ -909,8 +952,11 @@ impl App {
                                 });
                                 ui.end_row();
 
-                                ui.label("max population")
-                                    .on_hover_text(ConfigHelpField::MaxPopulation.short_help());
+                                help_label(
+                                    ui,
+                                    "max population",
+                                    ConfigHelpField::MaxPopulation.short_help(),
+                                );
                                 ui.horizontal(|ui| {
                                     let mut checked = config.max_population.is_some();
                                     ui.checkbox(&mut checked, "");
@@ -929,24 +975,35 @@ impl App {
                                 });
                                 ui.end_row();
 
-                                ui.label("reduce max").on_hover_text(
+                                help_label(
+                                    ui,
+                                    "reduce max",
                                     ConfigHelpField::ReduceMaxPopulation.short_help(),
                                 );
                                 ui.checkbox(&mut config.reduce_max_population, "");
                                 ui.end_row();
 
-                                ui.label("skip subperiod")
-                                    .on_hover_text(ConfigHelpField::SkipSubperiod.short_help());
+                                help_label(
+                                    ui,
+                                    "skip subperiod",
+                                    ConfigHelpField::SkipSubperiod.short_help(),
+                                );
                                 ui.checkbox(&mut config.skip_subperiod, "");
                                 ui.end_row();
 
-                                ui.label("skip subsymmetry")
-                                    .on_hover_text(ConfigHelpField::SkipSubsymmetry.short_help());
+                                help_label(
+                                    ui,
+                                    "skip subsymmetry",
+                                    ConfigHelpField::SkipSubsymmetry.short_help(),
+                                );
                                 ui.checkbox(&mut config.skip_subsymmetry, "");
                                 ui.end_row();
 
-                                ui.label("disable front")
-                                    .on_hover_text(ConfigHelpField::DisableFront.short_help());
+                                help_label(
+                                    ui,
+                                    "disable front",
+                                    ConfigHelpField::DisableFront.short_help(),
+                                );
                                 ui.checkbox(&mut config.disable_front, "");
                                 ui.end_row();
                             });
@@ -963,8 +1020,11 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("known cells")
-                                    .on_hover_text(ConfigHelpField::KnownCells.short_help());
+                                help_label(
+                                    ui,
+                                    "known cells",
+                                    ConfigHelpField::KnownCells.short_help(),
+                                );
                                 ui.label(config.known_cells.len().to_string());
                                 ui.end_row();
                             });
@@ -983,19 +1043,26 @@ impl App {
                             .striped(true)
                             .num_columns(2)
                             .show(ui, |ui| {
-                                ui.label("increase size").on_hover_text(
+                                help_label(
+                                    ui,
+                                    "increase size",
                                     SearchControlHelpField::IncreaseWorldSize.short_help(),
                                 );
                                 ui.checkbox(increase_world_size, "");
                                 ui.end_row();
 
-                                ui.label("no stop")
-                                    .on_hover_text(SearchControlHelpField::NoStop.short_help());
+                                help_label(
+                                    ui,
+                                    "no stop",
+                                    SearchControlHelpField::NoStop.short_help(),
+                                );
                                 ui.checkbox(no_stop, "");
                                 ui.end_row();
 
                                 if !cfg!(target_arch = "wasm32") {
-                                    ui.label("export results").on_hover_text(
+                                    help_label(
+                                        ui,
+                                        "export results",
                                         SearchControlHelpField::ExportResults.short_help(),
                                     );
                                     ui.horizontal(|ui| {
@@ -1019,8 +1086,7 @@ impl App {
                                     ui.end_row();
                                 }
 
-                                ui.label("step")
-                                    .on_hover_text(SearchControlHelpField::Step.short_help());
+                                help_label(ui, "step", SearchControlHelpField::Step.short_help());
                                 ui.add(DragValue::new(step).speed(1.0));
                                 ui.end_row();
                             });
@@ -1029,9 +1095,7 @@ impl App {
                     ui.add_space(4.0);
                     if ui
                         .button("Reset")
-                        .on_hover_text(
-                            "Restore the default search settings. You will be asked to confirm.",
-                        )
+                        .on_hover_text(help::RESET_CONFIG_TOOLTIP)
                         .clicked()
                     {
                         should_confirm_reset = true;
@@ -1364,6 +1428,19 @@ impl App {
                             });
 
                         ui.separator();
+                        ui.label(RichText::new("Status bar").strong());
+                        Grid::new("help_status")
+                            .num_columns(2)
+                            .max_col_width(col_w)
+                            .show(ui, |ui| {
+                                for (label, description) in help::STATUS_ITEMS {
+                                    ui.label(RichText::new(label).strong());
+                                    ui.label(description);
+                                    ui.end_row();
+                                }
+                            });
+
+                        ui.separator();
                         ui.label(RichText::new("Known cells").strong());
                         Grid::new("help_known_cells")
                             .num_columns(2)
@@ -1383,6 +1460,90 @@ impl App {
                                 ui.label(normalize_help_text(field.long_help()));
                             });
                         }
+
+                        ui.separator();
+                        ui.label(RichText::new("Option reference").strong());
+
+                        CollapsingHeader::new("Symmetry")
+                            .id_salt("help_option_symmetry")
+                            .show(ui, |ui| {
+                                Grid::new("help_option_symmetry_grid")
+                                    .num_columns(2)
+                                    .max_col_width(col_w)
+                                    .show(ui, |ui| {
+                                        for symmetry in Symmetry::iter() {
+                                            ui.label(
+                                                RichText::new(symmetry.to_string())
+                                                    .strong()
+                                                    .monospace(),
+                                            );
+                                            ui.label(normalize_help_text(symmetry.long_help()));
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+
+                        CollapsingHeader::new("Transformation")
+                            .id_salt("help_option_transformation")
+                            .show(ui, |ui| {
+                                Grid::new("help_option_transformation_grid")
+                                    .num_columns(2)
+                                    .max_col_width(col_w)
+                                    .show(ui, |ui| {
+                                        for transformation in Transformation::iter() {
+                                            ui.label(
+                                                RichText::new(transformation.to_string())
+                                                    .strong()
+                                                    .monospace(),
+                                            );
+                                            ui.label(normalize_help_text(
+                                                transformation.long_help(),
+                                            ));
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+
+                        CollapsingHeader::new("Search order")
+                            .id_salt("help_option_search_order")
+                            .show(ui, |ui| {
+                                Grid::new("help_option_search_order_grid")
+                                    .num_columns(2)
+                                    .max_col_width(col_w)
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("auto").strong().monospace());
+                                        ui.label("Choose the order automatically from the world geometry.");
+                                        ui.end_row();
+                                        for search_order in SearchOrder::iter() {
+                                            ui.label(
+                                                RichText::new(search_order.to_string())
+                                                    .strong()
+                                                    .monospace(),
+                                            );
+                                            ui.label(search_order.short_help());
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+
+                        CollapsingHeader::new("New state")
+                            .id_salt("help_option_new_state")
+                            .show(ui, |ui| {
+                                Grid::new("help_option_new_state_grid")
+                                    .num_columns(2)
+                                    .max_col_width(col_w)
+                                    .show(ui, |ui| {
+                                        for new_state in NewState::iter() {
+                                            ui.label(
+                                                RichText::new(new_state.to_string())
+                                                    .strong()
+                                                    .monospace(),
+                                            );
+                                            ui.label(normalize_help_text(new_state.long_help()));
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
 
                         ui.separator();
                         ui.label(RichText::new("Runtime options").strong());
@@ -2180,6 +2341,18 @@ mod tests {
                     app.help_window(&ctx);
                     ctx.end_pass().drop_without_applying_deltas();
                 }
+                // Let a newly needed scrollbar settle before measuring stability.
+                time += 0.05;
+                let input = RawInput {
+                    time: Some(time),
+                    predicted_dt: 0.05,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+                    ..Default::default()
+                };
+                ctx.begin_pass(input);
+                app.help_window(&ctx);
+                ctx.end_pass().drop_without_applying_deltas();
+
                 let mut sizes = Vec::new();
                 for _ in 0..12 {
                     time += 0.05;
@@ -2209,6 +2382,52 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn help_button_opens_help_without_hover() {
+        let ctx = Context::default();
+        let frame = |time: f64, events: Vec<Event>| {
+            let input = RawInput {
+                time: Some(time),
+                predicted_dt: 0.05,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 300.0))),
+                events,
+                ..Default::default()
+            };
+            let mut button_rect = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                button_rect = help_button(ui, "Width help body.").rect;
+            });
+            output.textures_delta.clear();
+            (output.shapes, button_rect)
+        };
+
+        let (initial, rect) = frame(1.0, vec![]);
+        assert!(!shape_text(&initial, "?").is_empty());
+
+        let pos = rect.center();
+        frame(1.05, vec![Event::PointerMoved(pos)]);
+        frame(
+            1.1,
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        frame(
+            1.15,
+            vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        let (opened, _) = frame(1.2, vec![]);
+        assert!(!shape_text(&opened, "Width help body.").is_empty());
     }
 
     #[test]

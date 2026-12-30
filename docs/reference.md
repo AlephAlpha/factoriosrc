@@ -121,7 +121,7 @@ The TUI starts automatically when stdout is a TTY; otherwise use `--no-tui` or a
 
 ### GUI and web UI
 
-The configuration sidebar contains the search settings, search controls, and known-cells editor. Once a search is running, the Config, Details, and History buttons control the sidebars around the result view. **Copy RLE** copies the visible generation, and **Copy apgcode** copies it as single-generation apgcode (two-state rules only).
+The configuration sidebar contains the search settings, search controls, and known-cells editor. Once a search is running, the Config, Details, and History buttons control the sidebars around the result view. **Copy RLE** copies the visible generation, and **Copy apgcode** copies it as single-generation apgcode (two-state rules only). Each configuration field label has a **?** button that opens its short help on tap or click; the **Help** window also lists all search, workspace, status, and known-cell actions so no explanation depends on hovering. Its **Option reference** describes every value of **Symmetry**, **Transformation**, **Search order**, and **New state**, including world-size and translation requirements.
 
 The result workspace has **Grid** and **RLE** views. The grid displays the current generation as cells and provides zoom controls plus **Fit**, which shows the whole world; the percentage is relative to Fit. Scrollbars pan the grid when zoomed in. Live grid updates are cached and refreshed at most ten times per second, independently of the search loop.
 
