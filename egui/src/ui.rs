@@ -1,6 +1,7 @@
 use crate::{
     app::{App, AppConfig, Mode},
     help,
+    result_view::{ResultViewMode, RleGrid},
     theme::{Palette, badge_text, muted, rle_layout_job, section_title},
 };
 use egui::{
@@ -1165,8 +1166,9 @@ impl App {
     }
 
     /// The main panel.
-    pub fn main_panel(&self, ui: &mut Ui) {
+    pub fn main_panel(&mut self, ui: &mut Ui) {
         let palette = Palette::new();
+        let has_result = self.current_rle().is_some();
 
         ui.group(|ui| {
             ui.set_width(ui.available_width());
@@ -1187,20 +1189,87 @@ impl App {
                             .color(palette.subtle_text),
                     );
                 }
+
+                if has_result {
+                    ui.separator();
+                    if ui
+                        .selectable_label(self.result_view.mode() == ResultViewMode::Grid, "Grid")
+                        .on_hover_text(help::RESULT_GRID_TOOLTIP)
+                        .clicked()
+                    {
+                        self.result_view.set_mode(ResultViewMode::Grid);
+                    }
+                    if ui
+                        .selectable_label(self.result_view.mode() == ResultViewMode::Rle, "RLE")
+                        .on_hover_text(help::RESULT_RLE_TOOLTIP)
+                        .clicked()
+                    {
+                        self.result_view.set_mode(ResultViewMode::Rle);
+                    }
+
+                    if self.result_view.mode() == ResultViewMode::Grid {
+                        ui.separator();
+                        if ui
+                            .add_enabled(self.result_view.can_zoom_out(), Button::new("-"))
+                            .on_hover_text("Zoom out")
+                            .clicked()
+                        {
+                            self.result_view.zoom_out();
+                        }
+                        ui.label(format!("{:.0}%", self.result_view.zoom_percent()))
+                            .on_hover_text(help::RESULT_ZOOM_TOOLTIP);
+                        if ui
+                            .add_enabled(self.result_view.can_zoom_in(), Button::new("+"))
+                            .on_hover_text("Zoom in")
+                            .clicked()
+                        {
+                            self.result_view.zoom_in();
+                        }
+                        if ui
+                            .button("Fit")
+                            .on_hover_text("Fit the whole result in the view")
+                            .clicked()
+                        {
+                            self.result_view.fit();
+                        }
+                    }
+                }
             });
             ui.separator();
 
-            if let Some(rle) = self.current_rle() {
-                ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-                    ui.add(Label::new(rle_layout_job(rle)).extend());
-                });
+            if !has_result {
+                self.result_view.clear();
+                ui.add_space(18.0);
+                ui.label(muted("No snapshot yet."));
+            } else {
+                match self.result_view.mode() {
+                    ResultViewMode::Grid => {
+                        if let Some(key) = self.current_result_view_key() {
+                            let now = ui.input(|input| input.time);
+                            let live = self.mode == Mode::Running && self.current_view_is_live();
+                            if self.result_view.needs_refresh(key)
+                                && self.result_view.can_refresh(key, now, live)
+                            {
+                                let parsed = self.current_rle().map(RleGrid::parse);
+                                if let Some(parsed) = parsed {
+                                    self.result_view.set_result(key, parsed, ui.ctx(), now);
+                                }
+                            }
+                            self.result_view.show_grid(ui);
+                        }
+                    }
+                    ResultViewMode::Rle => {
+                        if let Some(rle) = self.current_rle() {
+                            ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                                ui.add(Label::new(rle_layout_job(rle)).extend());
+                            });
+                        }
+                    }
+                }
 
                 if self.mode == Mode::Running && self.current_view_is_live() {
                     ui.ctx().request_repaint();
                 }
-            } else {
-                ui.add_space(18.0);
-                ui.label(muted("No snapshot yet."));
             }
         });
     }
@@ -2140,6 +2209,49 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn result_workspace_switches_between_grid_and_rle_views() {
+        let ctx = Context::default();
+        crate::theme::apply_theme(&ctx);
+        let mut app = App::default();
+        app.handle(crate::search::Message::Snapshot(
+            crate::snapshot::SearchSnapshot {
+                status: Status::Solved,
+                running: false,
+                elapsed: std::time::Duration::ZERO,
+                generations: vec![crate::snapshot::GenerationSnapshot {
+                    generation: 0,
+                    population: 3,
+                    rle: "x = 3, y = 3, rule = B3/S23\nbo$2bo$3o!".to_string(),
+                }],
+                cells_checked: 0,
+                error: None,
+            },
+        ));
+
+        let frame = |time: f64, app: &mut App| {
+            let input = RawInput {
+                time: Some(time),
+                predicted_dt: 0.05,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| app.main_panel(ui));
+            output.textures_delta.clear();
+            output.shapes
+        };
+
+        let grid = frame(1.0, &mut app);
+        assert!(!shape_text(&grid, "Grid").is_empty());
+        assert!(!shape_text(&grid, "RLE").is_empty());
+        assert!(!shape_text(&grid, "100%").is_empty());
+        assert!(!shape_text(&grid, "Fit").is_empty());
+
+        app.result_view.set_mode(ResultViewMode::Rle);
+        let rle = frame(1.1, &mut app);
+        assert!(!shape_text(&rle, "x = 3, y = 3").is_empty());
     }
 
     #[test]

@@ -123,6 +123,8 @@ The TUI starts automatically when stdout is a TTY; otherwise use `--no-tui` or a
 
 The configuration sidebar contains the search settings, search controls, and known-cells editor. Once a search is running, the Config, Details, and History buttons control the sidebars around the result view. **Copy RLE** copies the visible generation, and **Copy apgcode** copies it as single-generation apgcode (two-state rules only).
 
+The result workspace has **Grid** and **RLE** views. The grid displays the current generation as cells and provides zoom controls plus **Fit**, which shows the whole world; the percentage is relative to Fit. Scrollbars pan the grid when zoomed in. Live grid updates are cached and refreshed at most ten times per second, independently of the search loop.
+
 The desktop GUI uses native file dialogs and can export solutions to files. The web UI runs the search in a WebWorker and uses browser downloads/uploads for save files; local result export is not available in the browser. See [save-format.md](save-format.md) for save compatibility.
 
 **Reset** in the TUI configuration form or the GUI/web configuration sidebar restores the editable search settings to their defaults and clears known cells after confirmation. It does not change the current search or its results; in the TUI, the restored settings take effect only when you apply the form.

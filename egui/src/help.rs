@@ -6,6 +6,10 @@ pub const DETAILS_TOGGLE_TOOLTIP: &str = "Show or hide the details sidebar.";
 pub const LIVE_VIEW_TOOLTIP: &str = "Switch the workspace back to the live search snapshot.";
 pub const GENERATION_TOOLTIP: &str =
     "Select which generation is shown for the current result source.";
+pub const RESULT_GRID_TOOLTIP: &str = "Show the result as a cell grid.";
+pub const RESULT_RLE_TOOLTIP: &str = "Show the raw RLE text.";
+pub const RESULT_ZOOM_TOOLTIP: &str =
+    "Zoom the result grid relative to Fit. Scrollbars pan when zoomed in.";
 pub const HISTORY_TOGGLE_TOOLTIP: &str = "Show or hide the stored-solution history sidebar.";
 pub const LIVE_HISTORY_TOOLTIP: &str = "Return to the live search snapshot.";
 pub const HISTORY_ENTRY_TOOLTIP: &str = "View this stored solution in the workspace.";
@@ -40,9 +44,14 @@ pub const SEARCH_ACTIONS: [(&str, &str); 7] = [
     ("Stop", "Discard the session and return to setup mode."),
 ];
 
-pub const WORKSPACE_ACTIONS: [(&str, &str); 7] = [
+pub const WORKSPACE_ACTIONS: [(&str, &str); 9] = [
     ("Copy RLE", COPY_RLE_TOOLTIP),
     ("Copy apgcode", COPY_APGCODE_TOOLTIP),
+    (
+        "Grid / RLE",
+        "Switch the result between a cell grid and raw RLE text.",
+    ),
+    ("Zoom / Fit", RESULT_ZOOM_TOOLTIP),
     ("Config", CONFIG_TOGGLE_TOOLTIP),
     ("Details", DETAILS_TOGGLE_TOOLTIP),
     ("History", HISTORY_TOGGLE_TOOLTIP),

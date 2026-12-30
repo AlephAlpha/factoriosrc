@@ -1,6 +1,7 @@
 #[cfg(feature = "save")]
 use crate::{platform, search::load_search};
 use crate::{
+    result_view::{ResultSourceKey, ResultView, ResultViewKey},
     search::{Event, Message, SearchApi, spawn_search},
     snapshot::{GenerationSnapshot, SearchSnapshot},
     theme,
@@ -161,6 +162,12 @@ pub struct App {
     pub cells_checked: usize,
     /// Whether the reset-configuration confirmation is open.
     pub confirm_reset_config: bool,
+    /// Cached cell-grid view and its zoom state.
+    pub(crate) result_view: ResultView,
+    /// Incremented whenever the live result snapshot is replaced.
+    result_live_revision: u64,
+    /// Incremented whenever the stored solution set is replaced.
+    result_solution_epoch: u64,
     /// A path to save the search state.
     #[cfg(all(feature = "save", not(target_arch = "wasm32")))]
     pub save: Option<PathBuf>,
@@ -183,6 +190,9 @@ impl Default for App {
             elapsed: Duration::default(),
             cells_checked: 0,
             confirm_reset_config: false,
+            result_view: ResultView::default(),
+            result_live_revision: 0,
+            result_solution_epoch: 0,
             #[cfg(all(feature = "save", not(target_arch = "wasm32")))]
             save: None,
         }
@@ -247,6 +257,7 @@ impl App {
             self.error = None;
             self.live_snapshot = None;
             self.solutions.clear();
+            self.result_solution_epoch = self.result_solution_epoch.wrapping_add(1);
             self.viewing_solution = None;
             self.search = Some(spawn_search(config));
             self.mode = Mode::Paused;
@@ -294,6 +305,7 @@ impl App {
             self.error = None;
             self.live_snapshot = None;
             self.solutions.clear();
+            self.result_solution_epoch = self.result_solution_epoch.wrapping_add(1);
             self.viewing_solution = None;
             self.search = Some(search);
             self.mode = Mode::Paused;
@@ -399,6 +411,7 @@ impl App {
                     self.error = snapshot.error.clone();
                 }
                 self.live_snapshot = Some(snapshot);
+                self.result_live_revision = self.result_live_revision.wrapping_add(1);
 
                 if let Some(solution) = solved_snapshot {
                     self.solutions.push(solution);
@@ -524,6 +537,22 @@ impl App {
     pub fn current_rle(&self) -> Option<&str> {
         self.current_generation_snapshot()
             .map(|generation| generation.rle.as_str())
+    }
+
+    /// Identity of the generation currently shown, used to cache its grid.
+    pub(crate) fn current_result_view_key(&self) -> Option<ResultViewKey> {
+        let generation = self.current_generation_snapshot()?.generation;
+        let source = if self.current_view_is_live() {
+            ResultSourceKey::Live {
+                revision: self.result_live_revision,
+            }
+        } else {
+            ResultSourceKey::Solution {
+                epoch: self.result_solution_epoch,
+                index: self.active_solution_index()?,
+            }
+        };
+        Some(ResultViewKey { source, generation })
     }
 
     /// Copy the currently displayed RLE text to the clipboard.
@@ -808,6 +837,44 @@ mod tests {
         app.config.config = Config::new("3457/357/5", 3, 3, 1);
         app.live_snapshot = Some(snapshot("3o!"));
         assert_eq!(app.current_apgcode(), None);
+    }
+
+    #[test]
+    fn result_view_key_ignores_live_updates_while_a_solution_is_selected() {
+        let snapshot = |status: Status| SearchSnapshot {
+            status,
+            running: false,
+            elapsed: Duration::ZERO,
+            generations: vec![GenerationSnapshot {
+                generation: 0,
+                population: 1,
+                rle: "x = 1, y = 1, rule = B3/S23\no!".to_string(),
+            }],
+            cells_checked: 0,
+            error: None,
+        };
+
+        let mut app = App::default();
+        assert_eq!(app.current_result_view_key(), None);
+
+        app.handle(Message::Snapshot(snapshot(Status::Running)));
+        let first_live = app.current_result_view_key().expect("live key");
+        app.handle(Message::Snapshot(snapshot(Status::Running)));
+        let second_live = app.current_result_view_key().expect("live key");
+        assert_ne!(first_live, second_live);
+
+        app.handle(Message::Snapshot(snapshot(Status::Solved)));
+        app.select_solution(0);
+        let solution = app.current_result_view_key().expect("solution key");
+
+        app.handle(Message::Snapshot(snapshot(Status::Running)));
+        assert_eq!(app.current_result_view_key(), Some(solution));
+
+        app.show_live_view();
+        assert!(
+            app.current_result_view_key()
+                .is_some_and(|key| key != solution)
+        );
     }
 
     #[test]

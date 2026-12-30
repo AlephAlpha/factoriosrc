@@ -1,6 +1,7 @@
 mod app;
 mod help;
 mod platform;
+mod result_view;
 mod search;
 mod snapshot;
 mod theme;
