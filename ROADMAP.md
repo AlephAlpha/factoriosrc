@@ -78,7 +78,7 @@ Long-term direction: after the search core and interfaces mature, factoriosrc ma
   - [x] Show results as a cell grid with zoom/fit controls.
   - [x] Make help touch-accessible instead of hover-only.
   - [ ] Automatically save search state in the browser cache ([rlifesrc#366](https://github.com/AlephAlpha/rlifesrc/issues/366)).
-  - [ ] Make the UI responsive on narrow screens.
+  - [x] Make the UI responsive on narrow screens.
 - [ ] Better documentation.
   - [x] Keep lib, TUI, and GUI field descriptions and help text aligned.
 - [ ] Testing and verification.

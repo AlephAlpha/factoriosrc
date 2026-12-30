@@ -1,5 +1,5 @@
 use crate::{
-    app::{App, AppConfig, Mode},
+    app::{App, AppConfig, Mode, is_narrow},
     help,
     result_view::{ResultViewMode, RleGrid},
     theme::{Palette, badge_text, muted, rle_layout_job, section_title},
@@ -7,7 +7,7 @@ use crate::{
 use egui::{
     Align, Button, CollapsingHeader, Color32, ComboBox, Context, CursorIcon, DragValue, Grid,
     Label, Layout, PopupCloseBehavior, RichText, ScrollArea, Sense, Slider, Stroke, StrokeKind,
-    TextEdit, Ui, Window, vec2,
+    TextEdit, TextWrapMode, Ui, Window, vec2,
 };
 use factoriosrc_lib::{
     CellState, Config, ConfigHelpField, DEFAULT_EXPORT_TEMPLATE, KnownCell, NewState, RleMergeMode,
@@ -169,10 +169,23 @@ fn help_button(ui: &mut Ui, help: &str) -> egui::Response {
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .gap(4.0)
         .show(|ui| {
-            ui.set_max_width(280.0);
+            let width = (ui.ctx().content_rect().width() - 32.0).clamp(160.0, 280.0);
+            ui.set_max_width(width);
             ui.label(help);
         });
     response
+}
+
+/// A command-bar button that never wraps its own label in compact mode.
+///
+/// Keeping the label on one line lets the surrounding `horizontal_wrapped`
+/// move the whole button to the next row instead of squeezing it.
+fn toolbar_button(ui: &mut Ui, text: &str, compact: bool, enabled: bool) -> egui::Response {
+    let mut button = Button::new(text);
+    if compact {
+        button = button.wrap_mode(TextWrapMode::Extend);
+    }
+    ui.add_enabled(enabled, button)
 }
 
 /// A field label with both hover help and a tap-friendly help trigger.
@@ -206,7 +219,8 @@ impl App {
         });
         ui.separator();
 
-        ScrollArea::vertical()
+        ScrollArea::both()
+            .id_salt("config_sidebar_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 self.config_panel(ui);
@@ -214,19 +228,30 @@ impl App {
     }
 
     /// The top command bar shell.
-    pub fn command_bar(&mut self, ui: &mut Ui) {
+    pub fn command_bar(&mut self, ui: &mut Ui, narrow: bool) {
         let palette = Palette::new();
+        let has_rle = self.current_rle().is_some();
+        let has_apgcode = self.current_apgcode().is_some();
+
+        if narrow {
+            let max_width = (ui.ctx().content_rect().width() - 16.0).max(1.0);
+            ui.set_max_width(max_width);
+            ui.spacing_mut().button_padding = vec2(6.0, 4.0);
+            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+        }
 
         ui.horizontal_wrapped(|ui| {
-            ui.heading(section_title("factoriosrc"));
-            if cfg!(target_arch = "wasm32") {
-                ui.label(
-                    RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                        .color(palette.subtle_text),
-                );
-                ui.hyperlink_to("GitHub", "https://github.com/AlephAlpha/factoriosrc");
+            if !narrow {
+                ui.heading(section_title("factoriosrc"));
+                if cfg!(target_arch = "wasm32") {
+                    ui.label(
+                        RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                            .color(palette.subtle_text),
+                    );
+                    ui.hyperlink_to("GitHub", "https://github.com/AlephAlpha/factoriosrc");
+                }
+                ui.separator();
             }
-            ui.separator();
 
             let badge = match self.mode {
                 Mode::Configuring => badge_text("SETUP", palette.accent),
@@ -239,28 +264,32 @@ impl App {
             };
             ui.label(badge);
 
-            ui.separator();
-            self.control_panel(ui);
+            if narrow {
+                ui.add_space(2.0);
+            } else {
+                ui.separator();
+            }
+            self.control_panel(ui, narrow);
 
-            ui.separator();
-            ui.add_enabled_ui(self.current_rle().is_some(), |ui| {
-                if ui
-                    .button("Copy RLE")
+            if narrow {
+                ui.add_space(2.0);
+            } else {
+                ui.separator();
+            }
+            if (!narrow || has_rle)
+                && toolbar_button(ui, "Copy RLE", narrow, has_rle)
                     .on_hover_text(help::COPY_RLE_TOOLTIP)
                     .clicked()
-                {
-                    self.copy_current_rle(ui.ctx());
-                }
-            });
-            ui.add_enabled_ui(self.current_apgcode().is_some(), |ui| {
-                if ui
-                    .button("Copy apgcode")
+            {
+                self.copy_current_rle(ui.ctx());
+            }
+            if (!narrow || has_apgcode)
+                && toolbar_button(ui, "Copy apgcode", narrow, has_apgcode)
                     .on_hover_text(help::COPY_APGCODE_TOOLTIP)
                     .clicked()
-                {
-                    self.copy_current_apgcode(ui.ctx());
-                }
-            });
+            {
+                self.copy_current_apgcode(ui.ctx());
+            }
 
             if self.mode != Mode::Configuring {
                 let config_label = if self.chrome.show_config {
@@ -268,29 +297,35 @@ impl App {
                 } else {
                     "Config"
                 };
-                if ui
-                    .button(config_label)
+                if toolbar_button(ui, config_label, narrow, true)
                     .on_hover_text(help::CONFIG_TOGGLE_TOOLTIP)
                     .clicked()
                 {
                     self.chrome.show_config = !self.chrome.show_config;
+                    if narrow && self.chrome.show_config {
+                        self.chrome.show_details = false;
+                    }
                 }
             }
 
-            let details_label = if self.chrome.show_details {
-                "Hide Details"
-            } else {
-                "Details"
-            };
-            if ui
-                .button(details_label)
-                .on_hover_text(help::DETAILS_TOGGLE_TOOLTIP)
-                .clicked()
-            {
-                self.chrome.show_details = !self.chrome.show_details;
+            if !narrow || self.mode != Mode::Configuring {
+                let details_label = if self.chrome.show_details {
+                    "Hide Details"
+                } else {
+                    "Details"
+                };
+                if toolbar_button(ui, details_label, narrow, true)
+                    .on_hover_text(help::DETAILS_TOGGLE_TOOLTIP)
+                    .clicked()
+                {
+                    self.chrome.show_details = !self.chrome.show_details;
+                    if narrow && self.chrome.show_details {
+                        self.chrome.show_config = false;
+                    }
+                }
             }
 
-            if ui.button("Help").clicked() {
+            if toolbar_button(ui, "Help", narrow, true).clicked() {
                 self.chrome.show_help = true;
             }
         });
@@ -363,137 +398,220 @@ impl App {
         let palette = Palette::new();
         let generation_count = self.active_generation_count();
         let active_solution = self.active_solution_index();
+        let narrow = is_narrow(ui.ctx());
+        let source_badge = if self.current_view_is_live() {
+            badge_text("LIVE", palette.accent)
+        } else if active_solution.is_some() {
+            badge_text("STORED", palette.success)
+        } else {
+            badge_text("EMPTY", palette.subtle_text)
+        };
 
-        ui.horizontal_wrapped(|ui| {
-            ui.heading(section_title("Results"));
-            ui.separator();
-            let source_badge = if self.current_view_is_live() {
-                badge_text("LIVE", palette.accent)
-            } else if active_solution.is_some() {
-                badge_text("STORED", palette.success)
-            } else {
-                badge_text("EMPTY", palette.subtle_text)
-            };
-            ui.label(source_badge);
-            ui.label(RichText::new(self.current_result_source_label()).color(palette.subtle_text));
-
-            if self.has_live_snapshot() {
+        if narrow {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(section_title("Results"));
                 ui.separator();
-                ui.add_enabled_ui(!self.current_view_is_live(), |ui| {
-                    if ui
-                        .button("Live")
+                ui.label(source_badge.clone());
+                ui.label(
+                    RichText::new(self.current_result_source_label()).color(palette.subtle_text),
+                );
+
+                if self.has_live_snapshot() {
+                    ui.separator();
+                    if toolbar_button(ui, "Live", true, !self.current_view_is_live())
                         .on_hover_text(help::LIVE_VIEW_TOOLTIP)
                         .clicked()
                     {
                         self.show_live_view();
                     }
-                });
-            }
+                }
 
-            if generation_count > 0 {
                 ui.separator();
-                ui.label(RichText::new("Gen").strong().color(palette.accent))
-                    .on_hover_text(help::GENERATION_TOOLTIP);
-                ui.add(
-                    Slider::new(
-                        &mut self.generation,
-                        0..=generation_count.saturating_sub(1) as i32,
-                    )
-                    .show_value(false)
-                    .text("generation"),
+                let history_label = if self.chrome.show_history {
+                    "Hide History"
+                } else {
+                    "History"
+                };
+                if toolbar_button(ui, history_label, true, true)
+                    .on_hover_text(help::HISTORY_TOGGLE_TOOLTIP)
+                    .clicked()
+                {
+                    self.chrome.show_history = !self.chrome.show_history;
+                }
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                if generation_count > 0 {
+                    ui.label(RichText::new("Gen").strong().color(palette.accent))
+                        .on_hover_text(help::GENERATION_TOOLTIP);
+                    ui.spacing_mut().slider_width = (ui.available_width() * 0.3).clamp(64.0, 130.0);
+                    ui.add(
+                        Slider::new(
+                            &mut self.generation,
+                            0..=generation_count.saturating_sub(1) as i32,
+                        )
+                        .show_value(false),
+                    );
+                    ui.label(format!(
+                        "{} / {}",
+                        self.generation,
+                        generation_count.saturating_sub(1)
+                    ));
+                }
+
+                ui.separator();
+                ui.label(RichText::new("Solutions").strong().color(palette.accent));
+                ui.label(self.solutions.len().to_string());
+                if let Some(population) = self.current_population() {
+                    ui.separator();
+                    ui.label(RichText::new("Pop").strong().color(palette.accent));
+                    ui.label(population.to_string());
+                }
+            });
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                ui.heading(section_title("Results"));
+                ui.separator();
+                ui.label(source_badge);
+                ui.label(
+                    RichText::new(self.current_result_source_label()).color(palette.subtle_text),
                 );
-                ui.label(format!(
-                    "{} / {}",
-                    self.generation,
-                    generation_count.saturating_sub(1)
-                ));
-            }
 
-            ui.separator();
-            ui.label(RichText::new("Solutions").strong().color(palette.accent));
-            ui.label(self.solutions.len().to_string());
-            if let Some(population) = self.current_population() {
-                ui.separator();
-                ui.label(RichText::new("Pop").strong().color(palette.accent));
-                ui.label(population.to_string());
-            }
-
-            ui.separator();
-            let history_label = if self.chrome.show_history {
-                "Hide History"
-            } else {
-                "History"
-            };
-            if ui
-                .button(history_label)
-                .on_hover_text(help::HISTORY_TOGGLE_TOOLTIP)
-                .clicked()
-            {
-                self.chrome.show_history = !self.chrome.show_history;
-            }
-        });
-
-        ui.add_space(6.0);
-        if self.chrome.show_history {
-            ui.columns(2, |columns| {
-                columns[0].vertical(|ui| {
-                    self.main_panel(ui);
-                });
-
-                columns[1].group(|ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(section_title("History"));
-                    ui.add_space(4.0);
-
-                    if self.has_live_snapshot() {
-                        let live_selected = self.current_view_is_live();
+                if self.has_live_snapshot() {
+                    ui.separator();
+                    ui.add_enabled_ui(!self.current_view_is_live(), |ui| {
                         if ui
-                            .selectable_label(live_selected, "Live snapshot")
-                            .on_hover_text(help::LIVE_HISTORY_TOOLTIP)
+                            .button("Live")
+                            .on_hover_text(help::LIVE_VIEW_TOOLTIP)
                             .clicked()
                         {
                             self.show_live_view();
                         }
-                        ui.separator();
-                    }
+                    });
+                }
 
-                    if self.solutions.is_empty() {
-                        ui.label(muted("No stored solutions."));
-                    } else {
-                        let rows: Vec<_> = self
-                            .solutions
-                            .iter()
-                            .enumerate()
-                            .map(|(index, solution)| {
-                                let best = solution.smallest_population();
-                                let generation = best.map_or(0, |generation| generation.generation);
-                                let population = best.map_or(0, |generation| generation.population);
-                                (index, generation, population)
-                            })
-                            .collect();
-                        let selected_solution = self.active_solution_index();
+                if generation_count > 0 {
+                    ui.separator();
+                    ui.label(RichText::new("Gen").strong().color(palette.accent))
+                        .on_hover_text(help::GENERATION_TOOLTIP);
+                    ui.add(
+                        Slider::new(
+                            &mut self.generation,
+                            0..=generation_count.saturating_sub(1) as i32,
+                        )
+                        .show_value(false)
+                        .text("generation"),
+                    );
+                    ui.label(format!(
+                        "{} / {}",
+                        self.generation,
+                        generation_count.saturating_sub(1)
+                    ));
+                }
 
-                        ScrollArea::vertical().show(ui, |ui| {
-                            for (index, generation, population) in rows.into_iter().rev() {
-                                let selected = !self.current_view_is_live()
-                                    && selected_solution == Some(index);
-                                let label =
-                                    format!("S{}  g{}  pop {}", index + 1, generation, population);
-                                if ui
-                                    .selectable_label(selected, label)
-                                    .on_hover_text(help::HISTORY_ENTRY_TOOLTIP)
-                                    .clicked()
-                                {
-                                    self.select_solution(index);
-                                }
-                            }
-                        });
-                    }
-                });
+                ui.separator();
+                ui.label(RichText::new("Solutions").strong().color(palette.accent));
+                ui.label(self.solutions.len().to_string());
+                if let Some(population) = self.current_population() {
+                    ui.separator();
+                    ui.label(RichText::new("Pop").strong().color(palette.accent));
+                    ui.label(population.to_string());
+                }
+
+                ui.separator();
+                let history_label = if self.chrome.show_history {
+                    "Hide History"
+                } else {
+                    "History"
+                };
+                if ui
+                    .button(history_label)
+                    .on_hover_text(help::HISTORY_TOGGLE_TOOLTIP)
+                    .clicked()
+                {
+                    self.chrome.show_history = !self.chrome.show_history;
+                }
             });
+        }
+
+        ui.add_space(6.0);
+        if self.chrome.show_history {
+            if narrow {
+                let history_height = (ui.available_height() * 0.25).clamp(64.0, 140.0);
+                self.history_panel(ui, Some(history_height));
+                ui.add_space(6.0);
+                self.main_panel(ui);
+            } else {
+                ui.columns(2, |columns| {
+                    columns[0].vertical(|ui| {
+                        self.main_panel(ui);
+                    });
+
+                    columns[1].vertical(|ui| {
+                        self.history_panel(ui, None);
+                    });
+                });
+            }
         } else {
             self.main_panel(ui);
         }
+    }
+
+    /// Stored solutions and the live-view entry.
+    fn history_panel(&mut self, ui: &mut Ui, max_list_height: Option<f32>) {
+        ui.group(|ui| {
+            ui.set_width(ui.available_width());
+            ui.label(section_title("History"));
+            ui.add_space(4.0);
+
+            if self.has_live_snapshot() {
+                let live_selected = self.current_view_is_live();
+                if ui
+                    .selectable_label(live_selected, "Live snapshot")
+                    .on_hover_text(help::LIVE_HISTORY_TOOLTIP)
+                    .clicked()
+                {
+                    self.show_live_view();
+                }
+                ui.separator();
+            }
+
+            if self.solutions.is_empty() {
+                ui.label(muted("No stored solutions."));
+            } else {
+                let rows: Vec<_> = self
+                    .solutions
+                    .iter()
+                    .enumerate()
+                    .map(|(index, solution)| {
+                        let best = solution.smallest_population();
+                        let generation = best.map_or(0, |generation| generation.generation);
+                        let population = best.map_or(0, |generation| generation.population);
+                        (index, generation, population)
+                    })
+                    .collect();
+                let selected_solution = self.active_solution_index();
+
+                let mut scroll = ScrollArea::vertical().id_salt("result_history_scroll");
+                if let Some(height) = max_list_height {
+                    scroll = scroll.max_height(height);
+                }
+                scroll.show(ui, |ui| {
+                    for (index, generation, population) in rows.into_iter().rev() {
+                        let selected =
+                            !self.current_view_is_live() && selected_solution == Some(index);
+                        let label = format!("S{}  g{}  pop {}", index + 1, generation, population);
+                        if ui
+                            .selectable_label(selected, label)
+                            .on_hover_text(help::HISTORY_ENTRY_TOOLTIP)
+                            .clicked()
+                        {
+                            self.select_solution(index);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     /// The configuration panel.
@@ -1112,27 +1230,37 @@ impl App {
         }
     }
 
-    /// The control panel.
-    pub fn control_panel(&mut self, ui: &mut Ui) {
+    /// The search control buttons.
+    ///
+    /// In compact mode, buttons that would be disabled are omitted to keep the
+    /// narrow command bar short.
+    pub fn control_panel(&mut self, ui: &mut Ui, compact: bool) {
+        let paused = self.mode == Mode::Paused;
+        let running = self.mode == Mode::Running;
+
         if self.mode == Mode::Configuring {
-            if ui
-                .button("New")
+            if toolbar_button(ui, "New", compact, true)
                 .on_hover_text(help::SEARCH_ACTIONS[0].1)
                 .clicked()
             {
                 self.new_search();
+                if compact {
+                    self.chrome.show_details = false;
+                }
             }
 
             #[cfg(feature = "save")]
-            if ui
-                .button("Load")
+            if toolbar_button(ui, "Load", compact, true)
                 .on_hover_text(help::SEARCH_ACTIONS[1].1)
                 .clicked()
             {
                 self.load_search_dialog();
+                if compact {
+                    self.chrome.show_details = false;
+                }
             }
         } else {
-            ui.add_enabled_ui(self.mode == Mode::Paused, |ui| {
+            if !compact || paused {
                 let text = match self.status {
                     Status::NotStarted => "Start",
                     Status::Running => "Resume",
@@ -1145,23 +1273,27 @@ impl App {
                     _ => help::SEARCH_ACTIONS[3].1,
                 };
 
-                if ui.button(text).on_hover_text(hover_text).clicked() {
-                    self.start();
-                }
-            });
-
-            ui.add_enabled_ui(self.mode == Mode::Running, |ui| {
-                if ui
-                    .button("Pause")
-                    .on_hover_text(help::SEARCH_ACTIONS[4].1)
+                if toolbar_button(ui, text, compact, paused)
+                    .on_hover_text(hover_text)
                     .clicked()
                 {
-                    self.pause();
+                    self.start();
+                    if compact {
+                        self.chrome.show_config = false;
+                        self.chrome.show_details = false;
+                    }
                 }
-            });
+            }
 
-            if ui
-                .button("Stop")
+            if (!compact || running)
+                && toolbar_button(ui, "Pause", compact, running)
+                    .on_hover_text(help::SEARCH_ACTIONS[4].1)
+                    .clicked()
+            {
+                self.pause();
+            }
+
+            if toolbar_button(ui, "Stop", compact, true)
                 .on_hover_text(help::SEARCH_ACTIONS[6].1)
                 .clicked()
             {
@@ -1169,20 +1301,18 @@ impl App {
             }
 
             #[cfg(feature = "save")]
-            ui.add_enabled_ui(self.mode == Mode::Paused, |ui| {
-                if ui
-                    .button("Save")
+            if (!compact || paused)
+                && toolbar_button(ui, "Save", compact, paused)
                     .on_hover_text(help::SEARCH_ACTIONS[5].1)
                     .clicked()
-                {
-                    self.save_dialog();
-                }
-            });
+            {
+                self.save_dialog();
+            }
         }
     }
 
     /// The status panel.
-    pub fn status_panel(&self, ui: &mut Ui) {
+    pub fn status_panel(&self, ui: &mut Ui, narrow: bool) {
         let palette = Palette::new();
 
         ui.horizontal_wrapped(|ui| {
@@ -1196,6 +1326,10 @@ impl App {
                 };
 
                 ui.label(RichText::new(status).strong().color(palette.text));
+            }
+
+            if narrow {
+                return;
             }
 
             ui.separator();
@@ -1351,8 +1485,9 @@ impl App {
 
         let mut reset = false;
         let mut cancel = false;
+        let modal_width = (ctx.content_rect().width() - 32.0).clamp(220.0, 360.0);
         egui::Modal::new(egui::Id::unique("reset_config_modal")).show(ctx, |ui| {
-            ui.set_max_width(360.0);
+            ui.set_max_width(modal_width);
             ui.heading("Reset configuration");
             ui.add_space(4.0);
             ui.label(
@@ -2382,6 +2517,126 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn app_frame(ctx: &Context, app: &mut App, screen: Vec2, time: f64) -> Vec<ClippedShape> {
+        let input = RawInput {
+            time: Some(time),
+            predicted_dt: 0.05,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| app.app_ui(ui));
+        output.textures_delta.clear();
+        output.shapes
+    }
+
+    fn app_with_result() -> App {
+        let mut app = App::default();
+        app.handle(crate::search::Message::Snapshot(
+            crate::snapshot::SearchSnapshot {
+                status: Status::Running,
+                running: false,
+                elapsed: std::time::Duration::ZERO,
+                generations: vec![crate::snapshot::GenerationSnapshot {
+                    generation: 0,
+                    population: 3,
+                    rle: "x = 3, y = 3, rule = B3/S23\nbo$2bo$3o!".to_string(),
+                }],
+                cells_checked: 0,
+                error: None,
+            },
+        ));
+        app
+    }
+
+    #[test]
+    fn narrow_setup_uses_the_workspace_and_hides_disabled_commands() {
+        let ctx = Context::default();
+        let mut app = App::default();
+        let shapes = app_frame(&ctx, &mut app, vec2(390.0, 640.0), 1.0);
+
+        assert!(!shape_text(&shapes, "Configuration").is_empty());
+        assert!(shape_text(&shapes, "Results").is_empty());
+        assert!(!shape_text(&shapes, "New").is_empty());
+        #[cfg(feature = "save")]
+        assert!(!shape_text(&shapes, "Load").is_empty());
+        assert!(!shape_text(&shapes, "Help").is_empty());
+        assert!(shape_text(&shapes, "Copy RLE").is_empty());
+        assert!(shape_text(&shapes, "Details").is_empty());
+    }
+
+    #[test]
+    fn narrow_panes_replace_the_workspace_and_wide_layout_keeps_sidebars() {
+        let ctx = Context::default();
+        let mut app = app_with_result();
+
+        app_frame(&ctx, &mut app, vec2(390.0, 640.0), 0.9);
+        let workspace = app_frame(&ctx, &mut app, vec2(390.0, 640.0), 1.0);
+        assert!(!shape_text(&workspace, "Results").is_empty());
+        assert!(shape_text(&workspace, "Configuration").is_empty());
+        assert!(shape_text(&workspace, "factoriosrc").is_empty());
+        let mut buttons = vec![
+            "Resume",
+            "Stop",
+            "Copy RLE",
+            "Copy apgcode",
+            "Config",
+            "Details",
+            "Help",
+        ];
+        #[cfg(feature = "save")]
+        buttons.push("Save");
+        for button in buttons {
+            assert!(
+                !shape_text(&workspace, button).is_empty(),
+                "missing compact command: {button}"
+            );
+        }
+        app.chrome.show_history = true;
+        let history = app_frame(&ctx, &mut app, vec2(390.0, 640.0), 1.05);
+        assert!(!shape_text(&history, "History").is_empty());
+        assert!(!shape_text(&history, "Results").is_empty());
+        app.chrome.show_history = false;
+
+        app.chrome.show_config = true;
+        let config = app_frame(&ctx, &mut app, vec2(390.0, 640.0), 1.1);
+        assert!(!shape_text(&config, "Configuration").is_empty());
+        assert!(shape_text(&config, "Results").is_empty());
+
+        app.chrome.show_config = false;
+        app.chrome.show_details = true;
+        let details = app_frame(&ctx, &mut app, vec2(390.0, 640.0), 1.2);
+        assert!(!shape_text(&details, "Details").is_empty());
+        assert!(shape_text(&details, "Results").is_empty());
+
+        app.chrome.show_details = false;
+        app_frame(&ctx, &mut app, vec2(360.0, 600.0), 1.25);
+        let phone = app_frame(&ctx, &mut app, vec2(360.0, 600.0), 1.3);
+        assert!(!shape_text(&phone, "Results").is_empty());
+        assert!(!shape_text(&phone, "Help").is_empty());
+        assert!(!shape_text(&phone, "History").is_empty());
+        let overflowing: Vec<_> = phone
+            .iter()
+            .filter_map(|cs| match &cs.shape {
+                egui::Shape::Rect(rect)
+                    if rect.rect.width() > 200.0
+                        && (rect.rect.left() < -0.5 || rect.rect.right() > 360.5) =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            overflowing.is_empty(),
+            "narrow workspace overflowed horizontally: {overflowing:?}"
+        );
+
+        let mut wide = App::default();
+        let wide_shapes = app_frame(&ctx, &mut wide, vec2(900.0, 640.0), 1.3);
+        assert!(!shape_text(&wide_shapes, "Configuration").is_empty());
+        assert!(!shape_text(&wide_shapes, "Results").is_empty());
     }
 
     #[test]

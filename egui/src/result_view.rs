@@ -206,8 +206,8 @@ impl ResultView {
         }
 
         let viewport = vec2(
-            ui.available_width().max(120.0),
-            ui.available_height().clamp(140.0, 600.0),
+            ui.available_width().max(1.0),
+            ui.available_height().clamp(1.0, 600.0),
         );
         let inner =
             (viewport - vec2(2.0 * VIEWPORT_PADDING, 2.0 * VIEWPORT_PADDING)).max(vec2(1.0, 1.0));

@@ -125,6 +125,8 @@ The configuration sidebar contains the search settings, search controls, and kno
 
 The result workspace has **Grid** and **RLE** views. The grid displays the current generation as cells and provides zoom controls plus **Fit**, which shows the whole world; the percentage is relative to Fit. Scrollbars pan the grid when zoomed in. Live grid updates are cached and refreshed at most ten times per second, independently of the search loop.
 
+On narrow windows (below about 720 px), the layout switches to a single pane. The command bar hides the branding, compacts its buttons, and omits unavailable search/copy actions. The configuration or details panel replaces the result workspace while open, and opening one closes the other. The history list stacks above the result instead of sharing a row, and the status bar shows only the current status. Resizing back to a wider window restores the side-by-side layout.
+
 The desktop GUI uses native file dialogs and can export solutions to files. The web UI runs the search in a WebWorker and uses browser downloads/uploads for save files; local result export is not available in the browser. See [save-format.md](save-format.md) for save compatibility.
 
 **Reset** in the TUI configuration form or the GUI/web configuration sidebar restores the editable search settings to their defaults and clears known cells after confirmation. It does not change the current search or its results; in the TUI, the restored settings take effect only when you apply the form.

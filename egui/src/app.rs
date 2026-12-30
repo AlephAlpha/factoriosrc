@@ -19,6 +19,13 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+const NARROW_SCREEN_WIDTH: f32 = 720.0;
+
+/// Whether the window is narrow enough to use the single-pane layout.
+pub(crate) fn is_narrow(ctx: &Context) -> bool {
+    ctx.content_rect().width() < NARROW_SCREEN_WIDTH
+}
+
 /// Configuration of the application.
 #[derive(Debug, Clone, PartialEq, Eq, Documented, DocumentedFields)]
 #[cfg_attr(feature = "save", derive(Serialize, Deserialize))]
@@ -207,35 +214,7 @@ impl EframeApp for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
-        theme::apply_theme(ui.ctx());
-
-        Panel::top("command_bar").show(ui, |ui| {
-            self.command_bar(ui);
-        });
-
-        if self.mode == Mode::Configuring || self.chrome.show_config {
-            Panel::left("setup_sidebar").show(ui, |ui| {
-                self.setup_panel(ui);
-            });
-        }
-
-        if self.chrome.show_details {
-            Panel::right("inspector_panel").show(ui, |ui| {
-                self.inspector_panel(ui);
-            });
-        }
-
-        Panel::bottom("status_panel").show(ui, |ui| {
-            self.status_panel(ui);
-        });
-
-        CentralPanel::default().show(ui, |ui| {
-            self.workspace_panel(ui);
-        });
-
-        self.help_window(ui.ctx());
-        self.known_cells_window(ui.ctx());
-        self.reset_config_modal(ui.ctx());
+        self.app_ui(ui);
     }
 
     fn on_exit(&mut self, _gl: Option<&GlowContext>) {
@@ -246,6 +225,48 @@ impl EframeApp for App {
 }
 
 impl App {
+    /// Draw the full application into the root UI.
+    pub(crate) fn app_ui(&mut self, ui: &mut Ui) {
+        theme::apply_theme(ui.ctx());
+        let narrow = is_narrow(ui.ctx());
+
+        Panel::top("command_bar").show(ui, |ui| {
+            self.command_bar(ui, narrow);
+        });
+
+        if !narrow {
+            if self.mode == Mode::Configuring || self.chrome.show_config {
+                Panel::left("setup_sidebar").show(ui, |ui| {
+                    self.setup_panel(ui);
+                });
+            }
+
+            if self.chrome.show_details {
+                Panel::right("inspector_panel").show(ui, |ui| {
+                    self.inspector_panel(ui);
+                });
+            }
+        }
+
+        Panel::bottom("status_panel").show(ui, |ui| {
+            self.status_panel(ui, narrow);
+        });
+
+        CentralPanel::default().show(ui, |ui| {
+            if narrow && (self.mode == Mode::Configuring || self.chrome.show_config) {
+                self.setup_panel(ui);
+            } else if narrow && self.chrome.show_details {
+                self.inspector_panel(ui);
+            } else {
+                self.workspace_panel(ui);
+            }
+        });
+
+        self.help_window(ui.ctx());
+        self.known_cells_window(ui.ctx());
+        self.reset_config_modal(ui.ctx());
+    }
+
     /// Create a new search backend from the current configuration.
     pub fn new_search(&mut self) {
         assert!(self.mode == Mode::Configuring);
