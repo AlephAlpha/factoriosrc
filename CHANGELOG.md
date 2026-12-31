@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. The format is concise and grouped by release; versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.3.0 - 2026-12-31
 
 ### Added
 
@@ -13,7 +13,6 @@ All notable changes to this project are documented here. The format is concise a
 - RLE import for known cells via `--known-cells-rle` and `--known-cells-rle-file`, and in the TUI and GUI known-cells editors (`?` leaves a cell unknown and `!` separates generations).
 - `random_probability` configuration field (optional percentage `0` to `100`), `--random-probability <PERCENT>` CLI option, TUI field, and GUI/web control. Biases `random` new-state guesses on two-state rules.
 - apgcode output for two-state rules: `--format apgcode` and an `apgcode` field in non-TUI JSON, `.apgcode` templates for result file export, and Copy apgcode controls in the TUI (`a`) and GUI/web.
-- `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
 - `Reset` controls in the TUI configuration form and GUI/web configuration sidebar. After confirmation they restore the editable search settings and known cells to defaults without changing the current search or its results.
 - Cell-grid result viewer in the GUI and web workspace, with Grid/RLE switching, zoom controls, and Fit. Results are cached by source and generation; live grids refresh at most ten times per second and never add rendering work to the search thread or WebWorker.
 - Tap-accessible help in the GUI and web UI: each configuration field label has a `?` button that opens its help in a popup, and the Help window now also lists status metrics, Reset, and the known-cells grid and RLE actions so no tooltip text is hover-only. Its Option reference explains every Symmetry, Transformation, Search order, and New state value, including compatibility requirements.
@@ -21,10 +20,12 @@ All notable changes to this project are documented here. The format is concise a
 
 ### Changed
 
+- `World::increase_world_size` now returns `Result<(), ConfigError>` and leaves the world unchanged on error; the TUI status bar and GUI status panel display growth errors and stop increasing the world size.
 - Updated the result-grid palette with a neutral dead-cell background, a clearer green for live cells, and a distinct warm sequence for successive dying states in multi-state rules.
 - For rules with `B0`, `NewState::Dead` now guesses the background state of the cell's generation and `NewState::Alive` guesses its opposite, matching rlifesrc's background-relative semantics. For rules without `B0`, the guesses remain literal dead and alive.
 - Reduced the Miri test workloads: small worlds, bounded or trimmed searches, and von Neumann MAP rules for the non-totalistic table paths. The Miri suite keeps unsafe-path coverage while cutting wall time substantially (about 72 s versus 873 s locally with all features).
 - Corrected the `Config::transformation` documentation (and the reference page) to match the coordinate wrap used by the engine and rlifesrc, especially for quarter-turn rotations.
+- Bumped all workspace crates to 0.3.0.
 
 ### Fixed
 

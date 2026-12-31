@@ -25,7 +25,7 @@ use strum::{Display, EnumIter, EnumString, IntoEnumIterator};
 /// [dihedral group D8](https://en.wikipedia.org/wiki/Dihedral_group).
 ///
 /// In each period, the pattern is first transformed according to the transformation,
-/// then translated according to [`dx`](crate::Config::dx) and [`dy`](crate::Config::dy).
+/// then translated according to `dx` and `dy`.
 ///
 /// In other words, if the period is `p`, and the transformation maps `(x, y)` to
 /// `(x', y')`, then the cell at position `(x', y')` on the `p`-th generation should

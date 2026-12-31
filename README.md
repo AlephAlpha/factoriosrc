@@ -60,7 +60,7 @@ See [docs/cli.md](docs/cli.md) for the command-line reference and non-TUI JSON o
 cargo run --bin factoriosrc-egui --release
 ```
 
-Hover controls for concise help. The configuration sidebar contains the search settings and known-cells editor; use the Config, Details, and History buttons to show or hide sidebars while viewing results. On X11 HiDPI displays, you may need `WINIT_X11_SCALE_FACTOR=2`.
+Each setting has a `?` help button, and the Help window provides the full reference. The configuration sidebar contains the search settings and known-cells editor; use the Config, Details, and History buttons to show or hide panels while viewing results. The workspace switches between Grid and RLE views with zoom controls and Fit, and uses a single-pane layout on narrow windows. On X11 HiDPI displays, you may need `WINIT_X11_SCALE_FACTOR=2`.
 
 The desktop GUI uses native file dialogs for save/load and writes exported results to files.
 
@@ -81,7 +81,7 @@ Build the static site into `egui/dist/`:
 trunk build --release
 ```
 
-The web UI runs the search in a WebWorker, so it continues while the tab is in the background. Save/load uses browser file downloads and file picking (or drag & drop). The same search runs in the browser, but result export to local files is not supported there.
+The web UI runs the search in a WebWorker, so it continues while the tab is in the background. Save/load uses browser file downloads and file picking (or drag & drop). It shares the Grid/RLE viewer, tap-accessible help, and narrow-screen layout with the desktop GUI. The same search runs in the browser, but result export to local files is not supported there.
 
 ## Documentation
 
